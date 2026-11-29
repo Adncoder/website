@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Name Game</title>
+<meta name="description" content="Scholars Bowl practice: name everyone who fits a subject, an era, and a nationality, then narrow it down one adjective at a time. Rare names score more.">
+<link rel="icon" href="/kshsaa/logo.svg" type="image/svg+xml">
+<style>
+:root{--ink:#1f2733;--muted:#5d6b82;--line:#dde3ee;--paper:#f6f8fb;--white:#fff;--accent:#1f5fd1;--accent-ink:#fff;--accent-soft:#e8f0ff;--good:#16794a;--good-soft:#e3f4ea;--bad:#b42318;--bad-soft:#fdecea;--warn:#8a5a00;--warn-soft:#fff4d6;--font:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.5}
+button,input,select{font:inherit}
+button{cursor:pointer;border-radius:8px;border:1px solid transparent;padding:9px 15px;font-size:14px;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #8fb0f0;outline-offset:2px}
+[hidden]{display:none!important}
+a{color:var(--accent)}
+.primary{background:var(--accent);color:var(--accent-ink)}
+.primary:hover:not(:disabled){background:#174bb0}
+.ghost{background:var(--white);border-color:var(--line);color:var(--ink)}
+.ghost:hover:not(:disabled){background:#eef2f8}
+select,input[type=text]{border:1px solid #c9d2e1;border-radius:8px;background:var(--white);color:var(--ink);padding:9px 10px;font-size:15px}
+
+/* the bar across every KSHSAA page */
+.kshsaa-bar{background:#eef1f7;border-bottom:1px solid #d9e0ec;padding:10px 20px}
+.kshsaa-nav{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 24px;max-width:1200px;margin:auto}
+.kshsaa-nav a{color:#4a5b7d;font-size:14px;text-decoration:none}
+.kshsaa-nav a:hover{text-decoration:underline}
+.kshsaa-nav a[aria-current]{color:#1f3864;font-weight:700}
+.kshsaa-links{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 24px}
+
+header{max-width:1240px;margin:auto;padding:22px 32px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:12px;align-items:center;color:var(--ink);text-decoration:none;font-size:22px;font-weight:750;letter-spacing:-.5px}
+.mark{display:grid;place-items:center;background:var(--accent);color:#fff;width:44px;height:44px;border-radius:12px;font:600 24px Georgia,serif}
+.brand small{display:block;font-size:10px;letter-spacing:1.7px;margin-top:1px;color:var(--muted)}
+.header-note{font-size:13px;color:var(--muted);text-align:right;max-width:460px;margin:0}
+
+main{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:260px minmax(0,1fr);gap:40px;padding:28px 32px 56px}
+.eyebrow{font-size:12px;letter-spacing:1.5px;font-weight:700;color:var(--muted)}
+aside label.field{display:grid;gap:4px;font-size:13px;font-weight:600;color:var(--muted);margin:12px 0}
+aside select{width:100%}
+aside .actions{display:grid;gap:8px;margin:18px 0}
+.rules{border-top:1px solid var(--line);margin-top:20px;padding-top:16px;font-size:13px;color:var(--muted)}
+.rules table{border-collapse:collapse;margin:8px 0}
+.rules td{padding:2px 10px 2px 0}
+.rules p{margin:8px 0}
+
+h1{font-weight:600;letter-spacing:-1px;font-size:30px;line-height:1.2;margin:4px 0 14px}
+.card{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:22px 26px;box-shadow:0 6px 24px #1f27330a}
+.card + .card{margin-top:18px}
+.card-top{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:13px;flex-wrap:wrap;align-items:center}
+.score{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.clock{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
+.clock.over{color:var(--bad)}
+.clockbar{height:4px;background:#edf1f7;border-radius:2px;margin:10px 0 0;overflow:hidden}
+.clockbar span{display:block;height:100%;width:100%;background:var(--accent);transition:width .25s linear}
+.clockbar.over span{background:var(--bad)}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 6px}
+.adj{display:inline-flex;align-items:center;border-radius:16px;padding:5px 13px;font-size:15px;font-weight:650;background:#edf1f7;color:#33405a}
+.adj.new{background:var(--accent);color:#fff}
+.plus{color:var(--muted);font-weight:700}
+.target{font-size:14px;color:var(--muted);margin:0 0 14px}
+.target strong{color:var(--ink)}
+
+.answer-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.answer-row input{flex:1 1 220px;max-width:380px;font-size:18px;padding:10px 12px}
+.feedback{min-height:1.6em;margin:10px 0 0;font-size:15px;font-weight:600}
+.feedback.good{color:var(--good)}
+.feedback.bad{color:var(--bad)}
+.feedback.note{color:var(--warn)}
+.feedback small{font-weight:500;color:var(--muted)}
+.names{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0;padding:0;list-style:none}
+.names li{background:var(--good-soft);color:#0f5132;border-radius:14px;padding:3px 11px;font-size:14px}
+.names li b{font-variant-numeric:tabular-nums;margin-left:4px}
+.buttons{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.buttons .right{margin-left:auto}
+
+.sort-head{font-size:17px;font-weight:650;margin:4px 0 4px}
+.sort-head .adj{font-size:14px;vertical-align:1px}
+.sort-note{font-size:14px;color:var(--muted);margin:0 0 12px}
+.ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 14px;margin:0 0 14px}
+.ticks label{display:flex;gap:9px;align-items:center;font-size:15px;cursor:pointer;padding:5px 8px;border-radius:8px;border:1px solid var(--line)}
+.ticks input{width:17px;height:17px;accent-color:var(--accent);flex:none}
+.sorted{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:4px;font-size:14px}
+.sorted .kept{color:var(--good)}
+.sorted .wrong{color:var(--bad)}
+.sorted .dropped{color:var(--warn)}
+.sorted .out{color:var(--muted)}
+
+.empty{color:var(--muted)}
+.summary{font-size:17px;margin:4px 0 0}
+.stage-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 8px;font-size:14px;color:var(--muted)}
+.stage-head .adj{font-size:13px;padding:3px 10px}
+table.everyone{width:100%;border-collapse:collapse;font-size:14px}
+.everyone th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line);padding:6px 8px}
+.everyone td{border-bottom:1px solid #eef1f6;padding:6px 8px;vertical-align:top}
+.everyone td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.everyone tr.got td:first-child{color:var(--good);font-weight:700}
+.everyone tr.missed td:first-child{color:var(--muted)}
+.everyone .who{color:var(--muted);font-size:13px}
+.more{margin-top:8px}
+.lists{display:grid;gap:6px;font-size:14px;margin-top:12px}
+.lists h3{font-size:14px;margin:10px 0 2px}
+.lists ul{margin:0;padding-left:18px}
+
+@media (max-width:900px){
+  header{flex-direction:column;align-items:flex-start;padding:18px 16px}
+  .header-note{text-align:left}
+  main{grid-template-columns:minmax(0,1fr);gap:20px;padding:18px 16px 40px}
+  main>section{order:-1}
+  .card{padding:18px 16px}
+  .everyone .who-col{display:none}
+}
+</style>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div class="kshsaa-bar"><div class="kshsaa-nav" aria-label="KSHSAA sections">
+<a href="/kshsaa-play" style="display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:16px;color:#1f2733;text-decoration:none"><img src="/kshsaa/logo.svg" alt="" width="22" height="22"><span><span style="color:#1f5fd1">Scholars</span> Bowl</span></a><span class="kshsaa-links">
+<a href="/kshsaa-play">Read a round</a><a href="/kshsaa-stats">Stats</a><a href="/kshsaa-spanish/">Spanish practice</a><a href="/kshsaa-math/">Math practice</a><a href="/kshsaa-names/" aria-current="page">Name game</a><a href="/kshsaa-anki">Anki leaderboard</a>
+</span><a href="/" style="font-size:12px">QBReader &rarr;</a></div></div>
+
+<header>
+  <a class="brand" href="./"><span class="mark">N</span><span>Name Game<small>SCHOLARS BOWL PRACTICE</small></span></a>
+  <p class="header-note">Name everyone who fits. Each new adjective narrows the field, the way a tossup's clues do: keep the names that still fit, then think of more. Rare names score more.</p>
+</header>
+
+<main>
+<aside>
+  <div class="eyebrow">NEW ROUND</div>
+  <label class="field">Subject
+    <select id="subject"><option value="">Any subject</option></select>
+  </label>
+  <label class="field">Start from an era
+    <select id="start-era"><option value="">Pick one for me</option></select>
+  </label>
+  <label class="field">or a nationality
+    <select id="start-nation"><option value="">Pick one for me</option></select>
+  </label>
+  <label class="field">Time for each step
+    <select id="timer">
+      <option value="0">No timer</option>
+      <option value="60">1 minute</option>
+      <option value="120" selected>2 minutes</option>
+      <option value="180">3 minutes</option>
+    </select>
+  </label>
+  <div class="actions">
+    <button class="primary" id="new-round" type="button" disabled>New round</button>
+    <button class="ghost" id="copy-link" type="button" disabled>Copy a link to this round</button>
+  </div>
+  <div class="rules">
+    <div class="eyebrow">POINTS</div>
+    <p>A name that fits scores by how many high school questions it's in:</p>
+    <table>
+      <tr><td>100 or more</td><td>1</td></tr>
+      <tr><td>30 to 99</td><td>2</td></tr>
+      <tr><td>10 to 29</td><td>3</td></tr>
+      <tr><td>1 to 9</td><td>4</td></tr>
+      <tr><td>none</td><td>1</td></tr>
+    </table>
+    <p>At each new adjective, tick the names that still fit: +1 for each right tick, &minus;1 for each wrong one. A name left unticked is out for good.</p>
+    <p>A name that doesn't fit costs 1. One the game doesn't know costs nothing.</p>
+    <p id="data-note"></p>
+  </div>
+</aside>
+
+<section aria-labelledby="round-title">
+  <h1 id="round-title">Name everyone who fits</h1>
+  <div class="card" id="play">
+    <div class="card-top">
+      <span id="stage-note">Loading the list of people&hellip;</span>
+      <span>Score <span class="score" id="score">0</span><span id="clock-wrap" hidden> &middot; <span class="clock" id="clock"></span></span></span>
+    </div>
+    <div class="clockbar" id="clockbar" hidden><span></span></div>
+    <div class="chips" id="chips"></div>
+    <p class="target" id="target"></p>
+
+    <div id="sort-panel" hidden>
+      <p class="sort-head">New adjective: <span class="adj new" id="sort-adjective"></span></p>
+      <p class="sort-note">Tick every name of yours that still fits.</p>
+      <div class="ticks" id="ticks"></div>
+      <button class="primary" id="check" type="button">Check</button>
+    </div>
+
+    <ul class="sorted" id="sorted" hidden></ul>
+
+    <div id="add-panel" hidden>
+      <form class="answer-row" id="name-form" autocomplete="off">
+        <input type="text" id="name-input" placeholder="Type a name, then Enter" spellcheck="false" autocapitalize="words" aria-label="A name that fits">
+        <button class="primary" type="submit">Add</button>
+      </form>
+      <p class="feedback" id="feedback" aria-live="polite"></p>
+      <ul class="names" id="mine" aria-label="Your names"></ul>
+    </div>
+
+    <div class="buttons" id="buttons" hidden>
+      <button class="primary" id="next" type="button">Next adjective &rarr;</button>
+      <button class="primary" id="finish" type="button">Finish</button>
+      <button class="ghost right" id="show-all" type="button">Show everyone</button>
+    </div>
+  </div>
+
+  <div class="card" id="end" hidden>
+    <p class="summary" id="summary"></p>
+    <div id="stages"></div>
+    <div class="lists" id="lists"></div>
+    <div class="buttons">
+      <button class="primary" id="again" type="button">New round</button>
+      <button class="ghost" id="replay" type="button">Play this round again</button>
+    </div>
+  </div>
+</section>
+</main>
+</body>
+</html>

@@ -160,6 +160,8 @@ redeploy.
 | `routes/kshsaa-tournaments.js` | Tournaments: printable scoresheet, entry grid for typing a sheet in afterwards, season table. The checks on a typed-in sheet are `server/kshsaa/tournament-game.js` |
 | `routes/kshsaa-spanish.js` | Spanish practice |
 | `routes/kshsaa-math.js`, `client/kshsaa-math/` | Math practice (`/kshsaa-math/`): a static page like Spanish practice, with physics as its own mode. `skills.js` lists every drill (one file per topic in `drills/`), `exact.js` reads and marks typed answers, `formulas.js` is the formula sheet and its flashcards, `anzan.js` makes flash anzan runs, `progress.js` keeps progress in the browser |
+| `routes/kshsaa-names.js`, `client/kshsaa-names/` | The name game (`/kshsaa-names/`): a static page like Math practice. `vocab.js` holds the subjects, fields, nationalities, and movements and reads Wikidata descriptions into them, `game.js` is the rules (who fits, typed names, points, rounds), `people.js` is the built list of people, `fixes.js` hand fixes laid over it, `app.js` the page |
+| `tools/build-name-game.js` | Builds `client/kshsaa-names/people.js` from Wikidata and qbreader.org. It only reads those two sites, never this site's database, and caches what they answer in `.name-game-cache/` (gitignored) |
 | `routes/kshsaa-anki.js` | The Anki leaderboard (`/kshsaa-anki`): the board and the Season Belt; player codes, prizes, season dates, and who sits out the race for the stats password; the add-on's `/sync`; and the add-on download (`/kshsaa-anki/addon`) |
 | `server/kshsaa/anki-board.js` | The leaderboard's numbers: weeks and months, the coach's seasons, checking what an add-on sends and which stored days it changes, ranks and streaks, the Season Belt, codes and their hashes |
 | `server/kshsaa/anki-addon/` | The Anki add-on, in Python: `stats.py` counts each day from Anki's review log, `client.py` sends the counts, `__init__.py` wires both into Anki. `test_stats.py` tests the counting and stays out of the download |
@@ -169,7 +171,7 @@ redeploy.
 | `client/kshsaa/arcade/` | The arcade game itself, as browser ES modules: `engine.js` (rules every mode shares), `modes/` (one file per game mode), `modifiers.js` (power-ups), `console.js` (moderator), `board-view.js` (the game on the scoreboard window), `store.js`, `clock.js`, `questions.js`, `qbreader.js` (questions straight from qbreader.org) |
 | `routes/kshsaa-scoreboard.js` | The scoreboard window (`/kshsaa-scoreboard`), a second screen for the projector. Serves the page only |
 | `client/kshsaa/second-screen.js`, `client/kshsaa/scoreboard/` | How a reader or arcade tab tells its scoreboard window what to show, and the window itself: `page.js` (follows the tab), `match.js` (a normal round), `tiles.js` (shared drawing) |
-| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the room model, Insights' tournament tables, the page cache, and every math drill under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
+| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the room model, Insights' tournament tables, the page cache, every math drill, and the name game (its rules and the built list of people) under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
 | `server/kshsaa/math-tier.js` | Sorts a math question into basic / intermediate / advanced from its wording and time limit, and tells computation from theory |
 | `server/kshsaa/language-tier.js` | Sorts a World Language question into the same three tiers from its Spanish sentence |
 | `server/kshsaa/split-answers.js` | Repairs one archive record the packet parser broke: takes the answer back out of the question text, splits questions run together, and drops page headers, footers, and page numbers. The repair tool and `import-kshsaa.js` share it |
@@ -309,11 +311,12 @@ answers, and counts its pick as read. Once a game is saved its questions stay
 as they are.
 
 Every page puts `${KSHSAA_HEAD}` in its `<head>` and `${kshsaaNav('/kshsaa-…')}`
-at the top of the body; change the bar there, not in a page. The Spanish and
-math practice pages are static files and keep their own copies, and the QBReader
-navbar's KSHSAA menu (`client/ssi/nav.html`) lists the same sections. The bar has
-five sections (Read a round, Stats, Spanish practice, Math practice, Anki
-leaderboard); the other pages are tabs inside one, and pass that section's path
+at the top of the body; change the bar there, not in a page. The Spanish
+practice, math practice, and name game pages are static files and keep their
+own copies, and the QBReader navbar's KSHSAA menu (`client/ssi/nav.html`) lists
+the same sections. The bar has six sections (Read a round, Stats, Spanish
+practice, Math practice, Name game, Anki leaderboard); the other pages are tabs
+inside one, and pass that section's path
 to `kshsaaNav`. Download packet (`/kshsaa-round`) is a tab under Read a round
 (`readTabs()` from `nav.js`), and Insights, Tournaments, and the question bank
 are tabs under Stats, whose tab lists are written out in each of those
@@ -549,6 +552,108 @@ that never ends with its value to three figures beside it. Typed units come off
 before an answer is read, compound ones whole, so "14 m/s" is never m divided
 by s. A box at rest on a ramp has friction mg sin θ, not μN; the ramp drill
 teaches exactly that.
+
+### Name game
+
+`/kshsaa-names/` drills the first half of the Yaphe method, knowing every
+possible answer for a context: name everyone who fits "Science, 16th century",
+then "German", then "botanist". It is a static page like Math practice: no
+server code, nothing saved but the settings, and its files are real browser
+modules, so lint reads them as code.
+
+**A round** is three stages of adjectives (`makeRound` in `game.js`): a
+subject plus an era or a nationality (both, when one leaves too many:
+19th-century French literature), then one more adjective of a kind not yet
+used, then another. Each stage must narrow the last (`STAGE_SIZES`: 12 to
+100 people, then 4 to 30 and at most 60% of the first, then 2 to 12 and at
+most 70% of the second), and rounds favor stages whose people come up in high
+school questions. The player can pick the subject, the era, the nationality,
+or any of them. "Copy a link to this round" writes the round's adjectives into
+the address (`#round=c:Science,e:16/n:de/f:botanist`, `roundCode`), so a whole
+team plays the same one.
+
+**Scoring** (`rarity` and `submit` in `game.js`, also shown on the page):
+- A name that fits scores by how many high school questions it's in: 100 or
+  more is 1, 30-99 is 2, 10-29 is 3, 1-9 is 4, and none is 1, since knowing
+  someone who never comes up won't win a tossup.
+- At each new adjective the player ticks which of their names still fit
+  (`sortNames`): +1 for each right tick, -1 for each wrong one. An unticked
+  name leaves play, and one that still fit is dropped for good. So naming
+  someone early is worth more: every adjective they survive is another point.
+- A name the game knows but that doesn't fit costs 1, with who that was.
+  A name it doesn't know costs nothing, since the list may just lack them, and
+  neither does a typo that is only a near miss of someone who doesn't fit.
+- A name that fits only loosely scores nothing and costs nothing: a
+  citizenship or birthplace for a nationality (Einstein for "American"), or
+  any working year for an era (Copernicus for the 15th century).
+
+**Who fits:**
+- **Eras.** Someone worked in a century if at least ten of their working years
+  fall in it, counting both ends, or their whole short career does. Working
+  years run from age 20 (or halfway through a short life) to death, or to now
+  for anyone born since 1900. Dates are Wikidata's best-ranked ones, or the
+  description's when it agrees within three years (Wikidata converts older
+  dates to another calendar). Kepler's 1591-1600 makes him 16th century as
+  well as 17th. "Ancient" means done by 500, "Medieval" 500 to 1450.
+- **Nationalities** come from the Wikidata description, as quizbowl says them
+  ("Flemish painter", "German-born theoretical physicist"), country names
+  included ("King of France"). Only with none there do citizenship and
+  birthplace decide. Beethoven is German, not Austrian.
+- **Fields** are the description's first two (`readDescription` in
+  `vocab.js`). A general word takes the specific fields Wikidata gives in its
+  subject: Tolstoy the "author" is a novelist, Michelangelo the "artist" a
+  painter and sculptor. A "polymath" takes everything but politics, though
+  Wikidata calls Galileo a politician.
+- **Movements** come from Wikidata's movement and from the description
+  ("Italian Renaissance mathematician"), named by `MOVEMENTS` in `vocab.js`.
+
+**Typed names** (`makeIndex`, `lookUp`) match whole names, family names,
+Wikidata's other names, a last name ("Aquinas"), and a first name nobody else
+in the list has ("Tycho"), ignoring case, accents, and punctuation. Wikidata's
+one-word nicknames are left out, since "Freddie" for A. J. Ayer would cost
+someone a point. Typos are forgiven: none up to 4 letters, one up to 8, two
+after that. A name several people share goes to one who fits, the most-asked
+first.
+
+**The list** (`people.js`) is built by `node tools/build-name-game.js`. It
+asks Wikidata for everyone with one of about 60 occupations in at least that
+group's number of Wikipedia languages (writers need 80, painters 35, so each
+subject gets its share). It keeps those whose description names an academic
+field, or names no other kind of fame (`NON_ACADEMIC`), and then counts each
+one's high school questions on qbreader.org (difficulty 2-5, every category
+but Pop Culture). Who has none is left out unless they are in 100 or more
+Wikipedias. The first run takes about half an hour; `.name-game-cache/` keeps
+every answer, so a rerun takes seconds, and `--refresh-wikidata` asks Wikidata
+again while keeping the counts.
+
+Questions are counted by one name (`key`, `assignKeys` in the build), as a
+whole word, ignoring case and accents: the English name's last word
+("Copernicus", never Wikidata's "Kopernikus"), what comes before "of" for a
+ruler ("Elizabeth I"), or the family name that comes first ("Mao"). The whole
+name counts instead, without a "Jr.", whenever that word isn't theirs alone:
+- an epithet ("Louis the German"),
+- a word in someone else's name, unless they are twice as famous as everyone
+  sharing it ("Amadeus" is Mozart's, so Rambo Amadeus counts by his whole
+  name),
+- someone else's first name ("Claude" for Albert Claude),
+- a place or nationality (Anatole France, Jack London),
+- an ordinary word: one in `COMMON`, or one qbreader finds in lowercase in a
+  quarter of its questions (`englishWords`). That catches "Glass", "Born", and
+  Arvo Pärt's "Pärt", which the accent-blind search reads as "part",
+- or a key in 50+ questions whose whole name, or first and last name, is in
+  under 2% of them (`checkKeys`). Real surnames run 6% and up (Gibbs) and
+  collisions 1% and under (Vandana Shiva and the god).
+
+Someone known by one name that isn't theirs alone (Pope Mark) can't be counted
+at all, so they stay in only if famous enough (`FAMOUS`). Counting by one name
+misses adjective forms ("Copernican") and catches things named for people
+("Fallopian tubes", "degrees Celsius"), so counts are approximate: the tiers
+are wide on purpose. Someone quizbowl calls by another name gets a `key` in `fixes.js`
+("Dante", not "Alighieri"), which needs a rebuild. Every other fix in
+`fixes.js` (nationalities, fields, movements, dates, "ancient" for someone
+with none, other names, or leaving someone out) is laid over the list as the
+page loads, so it needs none. The end screen links each person to Wikipedia
+and to their questions on qbreader.org.
 
 ### Anki leaderboard
 

@@ -1,0 +1,381 @@
+// The name game (client/kshsaa-names/): reading Wikidata descriptions, who
+// fits an adjective, reading typed names, a whole round's scoring, and the
+// built list of people in people.js.
+// Run with: npm test
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { FIXES } from '../client/kshsaa-names/fixes.js';
+import {
+  decode, eraFits, finish, fits, fittingAt, lookUp, makeAdjectives, makeIndex, makeRound, newGame, nextAdjective,
+  rarity, roundCode, roundFromCode, seeded, sortNames, STAGE_SIZES, submit, workingYears
+} from '../client/kshsaa-names/game.js';
+import { PEOPLE } from '../client/kshsaa-names/people.js';
+import { CATEGORIES, FIELDS, MOVEMENTS, NATIONS, movementsOf, nationsOfPlace, readDescription } from '../client/kshsaa-names/vocab.js';
+import { assignKeys, checkKeys, classify, yearsInDescription } from '../tools/build-name-game.js';
+
+// [number, name, description, born, died, nations, loose, fields, movements, questions, forms, wiki, hint, key]
+const ROWS = [
+  [8963, 'Johannes Kepler', 'German mathematician and astronomer', 1571, 1630, 'de', '', 'mathematician astronomer', '', 224, 'Kepler', '', '', 'Kepler'],
+  [307, 'Galileo Galilei', 'Italian polymath', 1564, 1642, 'it', '', 'astronomer physicist mathematician', '', 118, 'Galilei|Galileo', '', '', 'Galileo'],
+  [619, 'Nicolaus Copernicus', 'Polish mathematician and astronomer', 1473, 1543, 'pl', '', 'mathematician astronomer', '', 31, 'Copernicus', '', '', ''],
+  [36620, 'Tycho Brahe', 'Danish astronomer', 1546, 1601, 'dk', 'se', 'astronomer', '', 54, 'Brahe|Tycho', '', '', 'Brahe'],
+  [70906, 'Leonhart Fuchs', 'German physician and botanist', 1501, 1566, 'de', '', 'physician botanist biologist', '', 0, 'Fuchs', '', '', 'Fuchs'],
+  [71330, 'Otto Brunfels', 'German theologian and botanist', 1488, 1534, 'de', '', 'theologian botanist biologist', '', 2, 'Brunfels', '', '', ''],
+  [935, 'Isaac Newton', 'English mathematician and physicist', 1643, 1727, 'gb', '', 'mathematician physicist', '', 400, 'Newton', '', '', ''],
+  [255, 'Ludwig van Beethoven', 'German composer (1770–1827)', 1770, 1827, 'de', 'at', 'composer', 'Romanticism|Classical period (music)', 876, 'van Beethoven|Beethoven', '', '', 'Beethoven'],
+  [937, 'Albert Einstein', 'German-born theoretical physicist', 1879, 1955, 'de', 'ch us at', 'physicist', '', 500, 'Einstein', '', '', ''],
+  [57196, 'Klaus Fuchs', 'German theoretical physicist and spy', 1911, 1988, 'de', 'gb', 'physicist', '', 15, 'Fuchs', '', '', 'Klaus Fuchs'],
+  [7226, 'Joan of Arc', 'French military leader and saint', 1412, 1431, 'fr', '', 'military cleric', '', 50, '', '', '', ''],
+  [913, 'Socrates', 'ancient Greek philosopher', -470, -399, 'gr', '', 'philosopher', '', 300, '', '', 'ancient', ''],
+  [7349, 'Joseph Haydn', 'Austrian composer', 1732, 1809, 'at', '', 'composer', 'Classical period (music)', 195, 'Haydn', '', '', '']
+];
+const people = decode(ROWS);
+const byName = name => people.findIndex(person => person.name === name);
+const person = name => people[byName(name)];
+
+test('a description gives nationalities and the first two fields', () => {
+  const read = text => readDescription(text);
+  assert.deepEqual(read('German mathematician and astronomer'), { nations: ['de'], fields: ['mathematician', 'astronomer'], nonAcademic: false });
+  assert.deepEqual(read('Flemish painter (1577–1640)').nations, ['be']);
+  assert.deepEqual(read('German-born theoretical physicist'), { nations: ['de'], fields: ['physicist'], nonAcademic: false });
+  assert.deepEqual(read('Polish-French physicist and chemist').nations, ['pl', 'fr']);
+  assert.deepEqual(read('Russian writer of Ukrainian origin').nations, ['ru', 'ua']);
+  assert.deepEqual(read('Scottish economist and philosopher'), { nations: ['gb', 'sct'], fields: ['economist', 'philosopher'], nonAcademic: false });
+  assert.deepEqual(read('German writer, artist, natural scientist and politician').fields, ['writer', 'scientist']);
+  assert.deepEqual(read('German physician and botanist').fields, ['physician', 'botanist', 'biologist']);
+  assert.deepEqual(read('Spanish film director').fields, ['filmmaker']);
+});
+
+test('words that only look like nationalities are skipped', () => {
+  assert.deepEqual(readDescription('Roman Catholic priest').nations, []);
+  assert.deepEqual(readDescription('French-language Belgian writer').nations, ['be']);
+  assert.deepEqual(readDescription('ancient Roman poet').nations, ['rome']);
+  assert.deepEqual(readDescription('American Indian leader').nations, ['us']);
+  assert.deepEqual(readDescription('king of Franks, regarded as the first Holy Roman Emperor'), { nations: [], fields: ['ruler'], nonAcademic: false });
+  assert.deepEqual(readDescription('first Roman emperor').nations, ['rome']);
+  assert.deepEqual(readDescription('leader of the U.S.S.R.').nations, ['ru']);
+  assert.deepEqual(readDescription('Puritan minister in New England').nations, ['us']);
+});
+
+test('country names count, as in "King of France" and "president of the United States"', () => {
+  assert.deepEqual(readDescription('King of France and Navarre from 1643 to 1715'), { nations: ['fr'], fields: ['ruler'], nonAcademic: false });
+  assert.deepEqual(readDescription('president of the United States from 1861 to 1865'), { nations: ['us'], fields: ['politician'], nonAcademic: false });
+  assert.deepEqual(readDescription('1st chairman of the Chinese Communist Party').fields, ['politician']);
+  assert.deepEqual(readDescription('Soviet and Russian cosmonaut').fields, ['explorer']);
+});
+
+test('non-academic fame is noticed, but an academic field still counts', () => {
+  assert.deepEqual(readDescription('American singer-songwriter'), { nations: ['us'], fields: [], nonAcademic: true });
+  assert.deepEqual(readDescription('English footballer').fields, []);
+  const robeson = readDescription('American singer and civil rights activist');
+  assert.deepEqual(robeson.fields, ['activist']);
+});
+
+test('places and historical states give nationalities', () => {
+  assert.deepEqual(nationsOfPlace('Spanish Netherlands'), ['be']);
+  assert.deepEqual(nationsOfPlace('Holy Roman Empire'), []);
+  assert.deepEqual(nationsOfPlace('United Kingdom of Great Britain and Ireland'), ['gb']);
+  assert.deepEqual(nationsOfPlace('Kingdom of Ireland'), ['ie']);
+  assert.deepEqual(nationsOfPlace('Cisleithania'), ['at']);
+  assert.deepEqual(nationsOfPlace('Kingdom of Prussia'), ['de']);
+  assert.deepEqual(nationsOfPlace('Grand Duchy of Tuscany'), ['it']);
+  assert.deepEqual(nationsOfPlace('Denmark–Norway'), ['dk']);
+  assert.deepEqual(nationsOfPlace('Soviet Union'), ['ru']);
+});
+
+test('movements are named once each', () => {
+  assert.deepEqual(movementsOf(['Post-impressionism', 'cubism', 'surrealism']), ['Post-Impressionism', 'Cubism', 'Surrealism']);
+  assert.deepEqual(movementsOf(['Jugendstil', 'Symbolism', 'Art Nouveau']), ['Art Nouveau', 'Symbolism']);
+  assert.deepEqual(movementsOf(['Classical period', 'Romantic music']), ['Classical period (music)', 'Romanticism']);
+  assert.deepEqual(movementsOf(['Harlem Renaissance']), ['Harlem Renaissance']);
+  // descriptions too
+  assert.deepEqual(movementsOf(['Italian Renaissance mathematician, physician, astrologer (1501-1576)']), ['Renaissance']);
+  assert.deepEqual(movementsOf(['Pre-Socratic Greek philosopher']), ['Pre-Socratics']);
+  assert.deepEqual(movementsOf(['Italian Mannerist painter']), ['Mannerism']);
+  assert.deepEqual(movementsOf(['English humanitarian']), []);
+});
+
+test('points go up as names get rarer, and someone in no question scores 1', () => {
+  assert.deepEqual([400, 100, 99, 30, 29, 10, 9, 1, 0].map(rarity), [1, 1, 2, 2, 3, 3, 4, 4, 1]);
+});
+
+test('eras count ten working years, or a whole short career', () => {
+  assert.ok(eraFits(person('Johannes Kepler'), 16), 'Kepler worked 1591-1600 in the 16th century');
+  assert.ok(eraFits(person('Johannes Kepler'), 17));
+  assert.ok(eraFits(person('Nicolaus Copernicus'), 16));
+  assert.ok(!eraFits(person('Nicolaus Copernicus'), 15), 'only 8 working years in the 15th century');
+  assert.ok(eraFits(person('Nicolaus Copernicus'), 15, true), 'but loosely he was working then');
+  assert.ok(eraFits(person('Joan of Arc'), 15));
+  assert.ok(eraFits(person('Joan of Arc'), 'medieval'));
+  assert.ok(eraFits(person('Socrates'), -5));
+  assert.ok(!eraFits(person('Socrates'), -4));
+  assert.ok(eraFits(person('Socrates'), 'ancient'));
+  assert.ok(eraFits(person('Joseph Haydn'), 18));
+  assert.ok(!eraFits(person('Joseph Haydn'), 19), 'died 1809: 9 years');
+  const living = { born: 1950, died: null };
+  assert.deepEqual(workingYears(living, 2026), { from: 1970, to: 2026 });
+});
+
+test('typed names: exact, a typo, a shared family name', () => {
+  const index = makeIndex(people);
+  assert.deepEqual(lookUp(index, 'Tycho').matches, [byName('Tycho Brahe')]);
+  assert.deepEqual(lookUp(index, 'brahe').matches, [byName('Tycho Brahe')]);
+  assert.deepEqual(lookUp(index, 'Keplar'), { exact: false, matches: [byName('Johannes Kepler')] });
+  assert.deepEqual(lookUp(index, 'Fuchs').matches.sort(), [byName('Leonhart Fuchs'), byName('Klaus Fuchs')].sort());
+  assert.deepEqual(lookUp(index, 'Joan of Arc').matches, [byName('Joan of Arc')]);
+  assert.deepEqual(lookUp(index, 'Kant').matches, [], 'four letters: no typos forgiven');
+  assert.deepEqual(lookUp(index, 'Leonhart').matches, [byName('Leonhart Fuchs')], 'a first name nobody else has');
+  assert.deepEqual(lookUp(index, 'Albert').matches, [byName('Albert Einstein')]);
+});
+
+test('a whole round: naming, sorting, wrong answers, and the score', () => {
+  const index = makeIndex(people);
+  const adjectives = makeAdjectives(people, 0);
+  const round = roundFromCode('c:Science,e:16/n:de/f:botanist', adjectives);
+  assert.deepEqual(round.sizes, [6, 3, 2]);
+  assert.equal(roundCode(round), 'c:Science,e:16/n:de/f:botanist');
+  const game = newGame(round, people);
+  assert.deepEqual(fittingAt(game).map(i => people[i].name), ['Johannes Kepler', 'Galileo Galilei', 'Tycho Brahe', 'Nicolaus Copernicus', 'Otto Brunfels', 'Leonhart Fuchs']);
+
+  const say = text => submit(game, index, text);
+  assert.equal(say('Kepler').points, 1);
+  assert.equal(say('galileo').kind, 'right');
+  const newton = say('Newton');
+  assert.equal(newton.kind, 'wrong');
+  assert.match(newton.why, /English mathematician and physicist \(1643–1727\)/);
+  assert.equal(say('Beethoven').kind, 'wrong', 'a composer is not a scientist');
+  assert.equal(say('Copernicus').points, 2);
+  assert.equal(say('Keplar').kind, 'repeat');
+  const fuchs = say('Fuchs');
+  assert.equal(people[fuchs.person].name, 'Leonhart Fuchs', 'the Fuchs who fits');
+  assert.equal(say('Qwertyuiop').kind, 'unknown');
+  assert.equal(say('Newtn').kind, 'repeat', 'a typo of a wrong answer is not charged twice');
+  assert.equal(game.score, 1 + 1 - 1 - 1 + 2 + 1);
+
+  nextAdjective(game);
+  assert.equal(game.phase, 'sort');
+  const results = sortNames(game, new Set([byName('Johannes Kepler'), byName('Galileo Galilei'), byName('Leonhart Fuchs')]));
+  assert.deepEqual(results.map(r => [people[r.person].name, r.outcome]), [
+    ['Johannes Kepler', 'kept'], ['Galileo Galilei', 'wrong'], ['Nicolaus Copernicus', 'out'], ['Leonhart Fuchs', 'kept']
+  ]);
+  assert.equal(game.score, 3 + 1 - 1 + 1);
+  assert.equal(say('Brunfels').points, 4);
+  assert.equal(say('Brahe').kind, 'wrong', 'Danish');
+  assert.equal(game.score, 4 + 4 - 1);
+
+  nextAdjective(game);
+  sortNames(game, new Set([byName('Leonhart Fuchs')]));
+  assert.deepEqual(game.mine.map(entry => people[entry.person].name), ['Leonhart Fuchs']);
+  assert.equal(game.dropped.length, 1, 'Brunfels still fit but was left unticked');
+  assert.equal(say('Brunfels').kind, 'repeat');
+  assert.equal(game.score, 7 + 1);
+  finish(game);
+  assert.equal(game.phase, 'over');
+  assert.equal(say('Kepler').kind, 'empty', 'nothing counts once it is over');
+});
+
+test('a citizenship spares a wrong answer its point without scoring it', () => {
+  const index = makeIndex(people);
+  const round = roundFromCode('c:Science,e:20/n:us', makeAdjectives(people, 0));
+  const game = newGame(round, people);
+  nextAdjective(game);
+  assert.equal(game.phase, 'add', 'no names to sort');
+  const einstein = submit(game, index, 'Einstein');
+  assert.equal(einstein.kind, 'loose');
+  assert.match(einstein.why, /counts as German here, not American/);
+  assert.equal(game.score, 0);
+});
+
+test('fixes lay over the built rows', () => {
+  const fixed = decode(ROWS, { Q255: { nations: 'de at' }, Q913: { drop: true } });
+  assert.deepEqual(fixed.find(p => p.id === 'Q255').nations, ['de', 'at']);
+  assert.equal(fixed.find(p => p.id === 'Q913'), undefined);
+  assert.ok(fits(fixed.find(p => p.id === 'Q255'), { type: 'nation', value: 'at' }));
+});
+
+// the build tool's reading of Wikidata
+
+const raw = (name, description, extra = {}) => ({
+  name, description, wiki: '', born: null, died: null, citizenship: [], birthplace: [], movements: [], family: [], aliases: [], ...extra
+});
+
+test('build: a general word takes the fields Wikidata gives in its subject', () => {
+  const galileo = classify('Q307', { links: 271, groups: ['physicist', 'astronomer', 'mathematician', 'inventor', 'engineer', 'philosopher', 'politician'] },
+    raw('Galileo Galilei', 'Italian polymath (1564–1642)'));
+  assert.deepEqual(galileo.fields, ['physicist', 'astronomer', 'mathematician', 'engineer', 'philosopher'], 'a polymath, but no politician');
+  const michelangelo = classify('Q5592', { links: 250, groups: ['painter', 'sculptor', 'architect', 'poet'] },
+    raw('Michelangelo', 'Italian artist and architect (1475-1564)'));
+  assert.deepEqual(michelangelo.fields, ['architect', 'painter', 'sculptor']);
+  const tolstoy = classify('Q7243', { links: 200, groups: ['writer', 'novelist', 'playwright', 'philosopher'] },
+    raw('Leo Tolstoy', 'Russian author (1828–1910)'));
+  assert.deepEqual(tolstoy.fields, ['writer', 'novelist', 'playwright']);
+});
+
+test('build: pop musicians stay out, a composer who plays stays in', () => {
+  assert.equal(classify('Q1', { links: 150, groups: ['composer', 'pianist'] }, raw('Elton John', 'English singer, songwriter and pianist')), null);
+  assert.equal(classify('Q2', { links: 90, groups: ['composer'] }, raw('Eric Clapton', 'British musician')), null);
+  const liszt = classify('Q41309', { links: 150, groups: ['composer', 'pianist'] }, raw('Franz Liszt', 'Hungarian composer and pianist (1811–1886)'));
+  assert.deepEqual(liszt.fields, ['composer', 'performer']);
+});
+
+test('build: nationality from the description first, then citizenship', () => {
+  const lincoln = classify('Q91', { links: 300, groups: ['politician'] },
+    raw('Abraham Lincoln', 'president of the United States from 1861 to 1865', { citizenship: ['United States'] }));
+  assert.deepEqual(lincoln.nations, ['us']);
+  const augustine = classify('Q8018', { links: 200, groups: ['theologian', 'philosopher'] },
+    raw('Augustine of Hippo', 'Christian theologian, philosopher, and saint (354–430)', { citizenship: ['Roman Empire'] }));
+  assert.deepEqual(augustine.nations, ['rome']);
+  const einstein = classify('Q937', { links: 323, groups: ['physicist'] },
+    raw('Albert Einstein', 'German-born theoretical physicist (1879–1955)', { citizenship: ['Germany', 'Switzerland', 'United States', 'Cisleithania'] }));
+  assert.deepEqual(einstein.nations, ['de']);
+  assert.deepEqual(einstein.loose, ['ch', 'us', 'at']);
+});
+
+test("build: a description's years beat Wikidata's converted calendar", () => {
+  const kepler = classify('Q8963', { links: 188, groups: ['astronomer'] },
+    raw('Johannes Kepler', 'German mathematician and astronomer (1571–1630)', { born: 1572, died: 1630 }));
+  assert.equal(kepler.born, 1571);
+  assert.deepEqual(yearsInDescription('German composer (1770–1827)'), { born: 1770, died: 1827 });
+  assert.deepEqual(yearsInDescription('Greek philosopher (c. 495 – c. 430 BC)'), { born: -495, died: -430 });
+  assert.equal(yearsInDescription('American poet (born 1946)'), null);
+  assert.equal(yearsInDescription('King of Assyria (8th century BCE – 669 BCE)'), null, '"8th" is no year');
+  assert.equal(yearsInDescription('Jewish preacher (4 BC – AD 30)'), null);
+  const tut = classify('Q12154', { links: 150, groups: ['pharaoh'] },
+    raw('Tutankhamun', '14th century BCE (18th dynasty) Egyptian pharaoh', { born: -1323, died: -1342 }));
+  assert.deepEqual([tut.born, tut.died, tut.hint], [-1342, -1323, 'ancient']);
+});
+
+test('build: which name questions are counted by', () => {
+  const people = [
+    { id: 'Q1339', name: 'Johann Sebastian Bach', links: 200, family: ['Bach'] },
+    { id: 'Q76428', name: 'Carl Philipp Emanuel Bach', links: 60, family: ['Bach'] },
+    { id: 'Q3', name: 'Richard Strauss', links: 100, family: ['Strauss'] },
+    { id: 'Q4', name: 'Johann Strauss II', links: 100, family: ['Strauss'] },
+    { id: 'Q9381', name: 'Adam Smith', links: 180, family: ['Smith'] },
+    { id: 'Q5592', name: 'Michelangelo', links: 250, family: ['Buonarroti'] },
+    { id: 'Q1067', name: 'Dante Alighieri', links: 270, family: ['Alighieri'] },
+    { id: 'Q5', name: 'Heinrich Cornelius Agrippa', links: 60, family: ['Agrippa'] },
+    { id: 'Q6', name: 'Marcus Vipsanius Agrippa', links: 130, family: [] },
+    { id: 'Q619', name: 'Nicolaus Copernicus', links: 230, family: ['Kopernikus'] },
+    { id: 'Q7207', name: 'Elizabeth I of England', links: 194, family: ['Tudor'] },
+    { id: 'Q5816', name: 'Mao Zedong', links: 250, family: ['Mao'] },
+    { id: 'Q7226', name: 'Joan of Arc', links: 200, family: [] },
+    { id: 'Q8027', name: 'Martin Luther King Jr.', links: 250, family: ['King'] },
+    { id: 'Q152463', name: 'Louis the German', links: 60, family: [] },
+    { id: 'Q296', name: 'Claude Monet', links: 200, family: ['Monet'] },
+    { id: 'Q151027', name: 'Albert Claude', links: 60, family: ['Claude'] },
+    { id: 'Q181685', name: 'Anatole France', links: 120, family: ['France'] },
+    { id: 'Q312295', name: 'Philip Glass', links: 90, family: ['Glass'] },
+    { id: 'Q254', name: 'Wolfgang Amadeus Mozart', links: 275, family: ['Mozart'] },
+    { id: 'Q1336', name: 'Rambo Amadeus', links: 40, family: ['Amadeus'] },
+    { id: 'Q132797', name: 'Mark', links: 40, family: [] },
+    { id: 'Q11', name: 'Mark Twain', links: 200, family: ['Twain'] }
+  ];
+  assignKeys(people, new Set(['glass']));
+  assert.ok(people.find(p => p.name === 'Mark').uncountable, '"Mark" is Mark Twain\'s first name, the Gospel of Mark...');
+  assert.ok(!people.find(p => p.name === 'Kepler')?.uncountable);
+  assert.deepEqual(people.map(p => p.key), [
+    'Bach', // twice as famous as the other Bach
+    'Carl Philipp Emanuel Bach',
+    'Richard Strauss', // two equally famous Strausses
+    'Johann Strauss II',
+    'Adam Smith', // too common a name
+    'Michelangelo', // known by one name
+    'Dante', // fixes.js
+    'Heinrich Cornelius Agrippa', // Marcus Agrippa is twice as famous
+    'Agrippa',
+    'Copernicus', // the English name, not Wikidata's "Kopernikus"
+    'Elizabeth I', // a ruler, by what comes before "of"
+    'Mao', // family name first
+    'Joan of Arc', // "Joan" alone is too short to be hers
+    'Martin Luther King', // questions often leave off "Jr."
+    'Louis the German', // "German" is every German's
+    'Monet',
+    'Albert Claude', // "Claude" is Monet's first name
+    'Anatole France', // a country
+    'Philip Glass', // an ordinary word, as qbreader shows it
+    'Mozart',
+    'Rambo Amadeus', // "Amadeus" is Mozart's
+    'Mark',
+    'Twain'
+  ]);
+  const drake = classify('Q1', { links: 100, groups: ['explorer', 'engineer'] }, raw('Francis Drake', 'English sailor and privateer (c. 1540 – 1596)'));
+  assert.deepEqual(drake.fields, ['explorer'], 'a sailor, not an engineer');
+});
+
+test('build: a one-word key whose whole name is rare in its questions is something else', async () => {
+  const shiva = { id: 'Q9', name: 'Vandana Shiva', key: 'Shiva' };
+  const kepler = { id: 'Q8963', name: 'Johannes Kepler', key: 'Kepler' };
+  const gibbs = { id: 'Q7', name: 'Josiah Willard Gibbs', key: 'Gibbs' };
+  // every count is already there, so nothing is fetched
+  const counts = { Shiva: 308, 'Vandana Shiva': 3, Kepler: 188, 'Johannes Kepler': 59, Gibbs: 369, 'Josiah Willard Gibbs': 22, 'Josiah Gibbs': 2 };
+  await checkKeys([shiva, kepler, gibbs], counts);
+  assert.deepEqual([shiva.key, kepler.key, gibbs.key], ['Vandana Shiva', 'Kepler', 'Gibbs']);
+});
+
+// the real list
+
+const all = decode(PEOPLE, FIXES);
+const allAdjectives = makeAdjectives(all);
+const MOVEMENT_NAMES = new Set(MOVEMENTS.map(([name]) => name));
+
+test('people.js: every row is whole and uses known words', () => {
+  assert.ok(all.length > 1000, `only ${all.length} people`);
+  const ids = new Set();
+  for (const row of PEOPLE) {
+    assert.equal(row.length, 14, `row ${row[1]}`);
+    assert.ok(!ids.has(row[0]), `${row[1]} twice`);
+    ids.add(row[0]);
+  }
+  for (const p of all) {
+    assert.ok(p.categories.length, `${p.name} has no subject`);
+    for (const code of [...p.nations, ...p.loose]) { assert.ok(NATIONS[code], `${p.name}: nation ${code}`); }
+    for (const code of p.fields) { assert.ok(FIELDS[code], `${p.name}: field ${code}`); }
+    for (const movement of p.movements) { assert.ok(MOVEMENT_NAMES.has(movement), `${p.name}: movement ${movement}`); }
+    assert.ok(Number.isInteger(p.questions) && p.questions >= 0, `${p.name}: questions`);
+    if (p.born !== null && p.died !== null) { assert.ok(p.born <= p.died, `${p.name}: born after dying`); }
+  }
+  for (const id of Object.keys(FIXES)) { assert.ok(ids.has(Number(id.slice(1))), `fixes.js names ${id}, who isn't in people.js`); }
+});
+
+test('people.js: people we know come out right', () => {
+  const find = id => all.find(p => p.id === id);
+  const kepler = find('Q8963');
+  assert.ok(kepler.nations.includes('de') && kepler.fields.includes('astronomer') && eraFits(kepler, 16) && eraFits(kepler, 17));
+  assert.ok(find('Q34661').nations.includes('at') && find('Q34661').fields.includes('painter'), 'Klimt');
+  assert.ok(find('Q255').nations.includes('de') && find('Q255').fields.includes('composer'), 'Beethoven');
+  assert.ok(find('Q5599').nations.includes('be'), 'Rubens is Flemish');
+  assert.ok(find('Q36620').nations.includes('dk'), 'Brahe is Danish');
+  assert.ok(find('Q307').categories.includes('Science') && !find('Q307').categories.includes('History'), 'Galileo is no politician');
+});
+
+test('people.js: every subject makes rounds that narrow as they should', () => {
+  for (const category of CATEGORIES) {
+    for (let seed = 1; seed <= 5; seed++) {
+      const round = makeRound(all, allAdjectives, seeded(seed * 7919), { category });
+      assert.ok(round, `no ${category} round from seed ${seed}`);
+      assert.equal(round.stages.length, STAGE_SIZES.length);
+      round.sizes.forEach((size, i) => {
+        const [fewest, most, share] = STAGE_SIZES[i];
+        assert.ok(size >= fewest && size <= most, `${category} stage ${i + 1} has ${size}`);
+        if (i) { assert.ok(size <= round.sizes[i - 1] * share, `${category} stage ${i + 1} narrows too little`); }
+      });
+      assert.deepEqual(roundFromCode(roundCode(round), allAdjectives).sizes, round.sizes);
+    }
+  }
+});
+
+test('people.js: your examples, 16th-century science and Austrian fine arts', () => {
+  const era16 = allAdjectives.find(a => a.type === 'era' && a.value === 16);
+  const science = makeRound(all, allAdjectives, seeded(1), { category: 'Science', starts: [era16] });
+  assert.ok(science);
+  const names = new Set(fittingAt(newGame(science, all), 0).map(i => all[i].name));
+  for (const name of ['Johannes Kepler', 'Galileo Galilei', 'Nicolaus Copernicus', 'Tycho Brahe']) { assert.ok(names.has(name), name); }
+  const austrian = allAdjectives.find(a => a.type === 'nation' && a.value === 'at');
+  const arts = makeRound(all, allAdjectives, seeded(2), { category: 'Fine Arts', starts: [austrian] });
+  assert.ok(arts);
+  const artists = new Set(fittingAt(newGame(arts, all), 0).map(i => all[i].name));
+  for (const name of ['Gustav Klimt', 'Egon Schiele', 'Wolfgang Amadeus Mozart', 'Gustav Mahler']) { assert.ok(artists.has(name), name); }
+});
