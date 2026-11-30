@@ -15,3 +15,9 @@ node_modules
 # import-beginner.js / import-current-events.js --dry-run output
 beginner-preview.json
 current-events-preview.json
+
+# the name game build tool's cache (tools/build-name-game.js)
+.name-game-cache/
+
+# name game fact-check batches and the corrections that come back
+name-game-check/

@@ -1,0 +1,638 @@
+// Builds the name game's list of people (client/kshsaa-names/people.js) from
+// Wikidata and qbreader.org. It only reads from those two sites and never
+// touches this site's database. From the repo root:
+//
+//   node tools/build-name-game.js                     build, reusing the cache
+//   node tools/build-name-game.js --refresh-wikidata  ask Wikidata again, keep the counts
+//   node tools/build-name-game.js --refresh           forget the whole cache first
+//
+// The first run takes about half an hour, most of it counting each person's
+// high school questions at a pace qbreader.org allows. Every answer is kept in
+// .name-game-cache/ (gitignored), so after a change to vocab.js or to a `key`
+// in fixes.js a rerun takes seconds.
+//
+// Who is in: people Wikidata lists under one of GROUPS' occupations, in at
+// least that group's number of Wikipedia languages (a measure of fame), whose
+// English description names an academic field (vocab.js) or no other kind of
+// fame, and who have come up in a high school question (qbreader difficulty
+// 2-5, any academic category) or are famous enough (FAMOUS) to count anyway.
+
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+
+import { FIELDS, NATIONS, categoriesOf, movementsOf, nationsOfPlace, plain, readDescription } from '../client/kshsaa-names/vocab.js';
+import { FIXES } from '../client/kshsaa-names/fixes.js';
+
+const CACHE = new URL('../.name-game-cache/', import.meta.url);
+const OUT = new URL('../client/kshsaa-names/people.js', import.meta.url);
+const WIKIDATA = 'https://query.wikidata.org/sparql';
+const QBREADER = 'https://www.qbreader.org/api/query';
+const AGENT = 'NameGameBuilder/1.0';
+const HIGH_SCHOOL = '2,3,4,5';
+const ACADEMIC = 'Literature,History,Science,Fine Arts,Religion,Mythology,Philosophy,Social Science,Current Events,Geography,Other Academic';
+/** Wikipedia languages that keep someone in with no high school questions. */
+const FAMOUS = 100;
+const BATCH = 150;
+const WORKERS = 6;
+const PAUSE = 150; // ms between one worker's qbreader requests: well under its 20 a second
+
+/** [occupation, Wikidata id, fewest Wikipedia languages, the field it means] */
+const GROUPS = [
+  ['writer', 'Q36180', 80, 'writer'],
+  ['poet', 'Q49757', 60, 'poet'],
+  ['novelist', 'Q6625963', 60, 'novelist'],
+  ['playwright', 'Q214917', 50, 'playwright'],
+  ['painter', 'Q1028181', 35, 'painter'],
+  ['sculptor', 'Q1281618', 40, 'sculptor'],
+  ['architect', 'Q42973', 40, 'architect'],
+  ['composer', 'Q36834', 45, 'composer'],
+  ['photographer', 'Q33231', 60, 'photographer'],
+  ['physicist', 'Q169470', 45, 'physicist'],
+  ['chemist', 'Q593644', 45, 'chemist'],
+  ['biologist', 'Q864503', 40, 'biologist'],
+  ['botanist', 'Q2374149', 35, 'botanist'],
+  ['zoologist', 'Q350979', 40, 'biologist'],
+  ['naturalist', 'Q18805', 40, 'biologist'],
+  ['astronomer', 'Q11063', 40, 'astronomer'],
+  ['mathematician', 'Q170790', 45, 'mathematician'],
+  ['geologist', 'Q520549', 30, 'geologist'],
+  ['physician', 'Q39631', 50, 'physician'],
+  ['inventor', 'Q205375', 60, 'engineer'],
+  ['engineer', 'Q81096', 60, 'engineer'],
+  ['philosopher', 'Q4964182', 50, 'philosopher'],
+  ['economist', 'Q188094', 50, 'economist'],
+  ['psychologist', 'Q212980', 40, 'psychologist'],
+  ['sociologist', 'Q2306091', 40, 'sociologist'],
+  ['anthropologist', 'Q4773904', 40, 'anthropologist'],
+  ['linguist', 'Q14467526', 50, 'linguist'],
+  ['theologian', 'Q1234713', 50, 'theologian'],
+  ['religious leader', 'Q15995642', 30, 'cleric'],
+  ['priest', 'Q42603', 30, 'cleric'],
+  ['Catholic priest', 'Q250867', 60, 'cleric'],
+  ['missionary', 'Q219477', 40, 'cleric'],
+  ['politician', 'Q82955', 100, 'politician'],
+  ['monarch', 'Q116', 60, 'ruler'],
+  ['military officer', 'Q189290', 80, 'military'],
+  ['military leader', 'Q1402561', 50, 'military'],
+  ['explorer', 'Q11900058', 50, 'explorer'],
+  ['revolutionary', 'Q3242115', 50, 'revolutionary'],
+  ['statesperson', 'Q372436', 60, 'politician'],
+  ['historian', 'Q201788', 60, 'historian'],
+  ['prophet', 'Q42857', 30, 'cleric'],
+  ['rabbi', 'Q133485', 30, 'cleric'],
+  ['monk', 'Q733786', 40, 'cleric'],
+  ['nun', 'Q191808', 30, 'cleric'],
+  ['psychoanalyst', 'Q3410028', 30, 'psychologist'],
+  ['psychiatrist', 'Q211346', 40, 'psychologist'],
+  ['neurologist', 'Q783906', 50, 'physician'],
+  ['king', 'Q12097', 50, 'ruler'],
+  ['queen', 'Q16511993', 50, 'ruler'],
+  ['emperor', 'Q39018', 50, 'ruler'],
+  ['sovereign', 'Q2304859', 50, 'ruler'],
+  ['ruler', 'Q1097498', 50, 'ruler'],
+  ['pharaoh', 'Q37110', 30, 'ruler'],
+  ['army officer', 'Q38239859', 80, 'military'],
+  ['conductor', 'Q158852', 50, 'performer'],
+  ['pianist', 'Q486748', 50, 'performer'],
+  ['violinist', 'Q1259917', 40, 'performer'],
+  ['opera singer', 'Q2865819', 40, 'performer'],
+  ['jazz musician', 'Q15981151', 40, 'performer'],
+  ['choreographer', 'Q2490358', 40, 'dancer'],
+  ['film director', 'Q2526255', 60, 'filmmaker']
+];
+const GROUP_FIELD = Object.fromEntries(GROUPS.map(([name, , , field]) => [name, field]));
+
+/**
+ * Family names too common, or too much like ordinary words, to count
+ * someone's questions by; they are counted by their whole name instead.
+ */
+const COMMON = new Set(('smith brown young bell mill gray grey white black green wood hall hill moore more day bird fox wolf lamb ' +
+  'bacon hood cook baker mason long short rich hope price king bishop pope marshall chamberlain lee james john scott wright hunt ' +
+  'grant field fields park page rose west law love strong little stone bush ford house church cross power gold frost may jackson ' +
+  'johnson williams jones davis miller wilson taylor anderson thomas martin harris clark lewis walker allen adams morris cooper ' +
+  'howard ward kelly ross perry powell butler foster hamilton graham wallace jordan fisher ellis gibson murray freeman wells stevens ' +
+  'porter hunter henry gordon shaw holmes rice palmer knight hart lane arnold carpenter lawrence franklin sun song li wang zhang liu ' +
+  'chen yang huang zhao wu zhou xu ma lin gao kim choi khan ali singh das roy bose rao paul peter mark luke ray bond ' +
+  'miles good best gay hawk swan bloom moon star north south east west major minor royal').split(' '));
+const PARTICLES = new Set(['van', 'von', 'de', 'da', 'di', 'del', 'della', 'der', 'den', 'du', 'la', 'le', 'ter', 'ten', 'zu', 'dos', 'das', 'do']);
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function load (name, fallback) {
+  try {
+    return JSON.parse(await readFile(new URL(name, CACHE), 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+async function save (name, value) {
+  await writeFile(new URL(name, CACHE), JSON.stringify(value));
+}
+
+async function sparql (query) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(WIKIDATA, {
+        method: 'POST',
+        headers: { 'User-Agent': AGENT, Accept: 'application/sparql-results+json', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ query, format: 'json' })
+      });
+      if (response.ok) { return (await response.json()).results.bindings; }
+      throw new Error(`${response.status} ${(await response.text()).slice(0, 160)}`);
+    } catch (error) {
+      // a refusal, a timeout, or a connection cut off partway through an answer
+      if (attempt >= 5) { throw new Error(`Wikidata: ${error.message}`); }
+      console.log(`  Wikidata failed (${error.message.split('\n')[0]}); trying again`);
+      await sleep(5000 * attempt);
+    }
+  }
+}
+
+const idOf = uri => uri.split('/').pop();
+const values = ids => ids.map(id => 'wd:' + id).join(' ');
+
+/** Everyone in each group: id -> { links, groups } */
+async function candidates () {
+  const found = {};
+  for (const [name, occupation, fewest] of GROUPS) {
+    const rows = await sparql(`SELECT ?p ?l WHERE { ?p wdt:P106 wd:${occupation} ; wikibase:sitelinks ?l . FILTER(?l >= ${fewest}) ?p wdt:P31 wd:Q5 . }`);
+    for (const row of rows) {
+      const id = idOf(row.p.value);
+      found[id] ??= { links: Number(row.l.value), groups: [] };
+      found[id].groups.push(name);
+    }
+    console.log(`  ${name}: ${rows.length}`);
+    await sleep(300);
+  }
+  // Homer is a "human whose existence is disputed" and Moses a "human
+  // biblical figure": few enough to ask for at once, every occupation together
+  const others = await sparql(`SELECT ?p ?l ?o WHERE { VALUES ?kind { wd:Q21070568 wd:Q20643955 }
+    ?p wdt:P31 ?kind ; wikibase:sitelinks ?l ; wdt:P106 ?o . FILTER(?l >= 30) }`);
+  for (const row of others) {
+    const group = GROUPS.find(([, occupation, fewest]) => occupation === idOf(row.o.value) && Number(row.l.value) >= fewest);
+    if (!group) { continue; }
+    const id = idOf(row.p.value);
+    found[id] ??= { links: Number(row.l.value), groups: [] };
+    if (!found[id].groups.includes(group[0])) { found[id].groups.push(group[0]); }
+  }
+  console.log(`  disputed and biblical: ${new Set(others.map(row => row.p.value)).size}`);
+  return found;
+}
+
+/** A '|'-joined list of English labels at the end of a path, for a batch of people. */
+async function listOf (ids, pattern) {
+  const rows = await sparql(`SELECT ?p (GROUP_CONCAT(DISTINCT ?x; separator="|") AS ?v) WHERE {
+    VALUES ?p { ${values(ids)} } ${pattern} } GROUP BY ?p`);
+  return Object.fromEntries(rows.map(row => [idOf(row.p.value), row.v.value.split('|').filter(Boolean)]));
+}
+
+/** What Wikidata says about each person, a batch at a time. */
+async function details (ids, known) {
+  const todo = ids.filter(id => !known[id]);
+  for (let start = 0; start < todo.length; start += BATCH) {
+    const batch = todo.slice(start, start + BATCH);
+    // many names now live only in the label for every language ("mul"), not in English
+    const core = await sparql(`SELECT ?p (SAMPLE(?en) AS ?enLabel) (SAMPLE(?mul) AS ?mulLabel) (SAMPLE(?desc) AS ?description)
+      (SAMPLE(?article) AS ?page) (MIN(?by) AS ?born) (MAX(?dy) AS ?died) WHERE {
+      VALUES ?p { ${values(batch)} }
+      OPTIONAL { ?p rdfs:label ?en . FILTER(LANG(?en) = "en") }
+      OPTIONAL { ?p rdfs:label ?mul . FILTER(LANG(?mul) = "mul") }
+      OPTIONAL { ?p schema:description ?desc . FILTER(LANG(?desc) = "en") }
+      OPTIONAL { ?article schema:about ?p ; schema:isPartOf <https://en.wikipedia.org/> . }
+      OPTIONAL { ?p p:P569 ?bs . ?bs a wikibase:BestRank ; psv:P569 [ wikibase:timeValue ?bt ; wikibase:timePrecision ?bp ] . FILTER(?bp >= 8) BIND(YEAR(?bt) AS ?by) }
+      OPTIONAL { ?p p:P570 ?ds . ?ds a wikibase:BestRank ; psv:P570 [ wikibase:timeValue ?dt ; wikibase:timePrecision ?dp ] . FILTER(?dp >= 8) BIND(YEAR(?dt) AS ?dy) }
+    } GROUP BY ?p`);
+    const english = '?n rdfs:label ?x . FILTER(LANG(?x) IN ("en", "mul"))';
+    const citizenship = await listOf(batch, `?p wdt:P27 ?n . ${english}`);
+    const birthplace = await listOf(batch, `?p wdt:P19/wdt:P17 ?n . ${english}`);
+    const movements = await listOf(batch, `?p wdt:P135 ?n . ${english}`);
+    const family = await listOf(batch, `?p wdt:P734 ?n . ${english}`);
+    const aliases = await listOf(batch, '?p skos:altLabel ?x . FILTER(LANG(?x) IN ("en", "mul"))');
+    for (const row of core) {
+      const id = idOf(row.p.value);
+      known[id] = {
+        name: row.enLabel?.value ?? row.mulLabel?.value ?? '',
+        description: row.description?.value ?? '',
+        wiki: row.page ? decodeURIComponent(row.page.value.split('/wiki/').pop()) : '',
+        born: row.born ? Number(row.born.value) : null,
+        died: row.died ? Number(row.died.value) : null,
+        citizenship: citizenship[id] ?? [],
+        birthplace: birthplace[id] ?? [],
+        movements: movements[id] ?? [],
+        family: family[id] ?? [],
+        aliases: aliases[id] ?? []
+      };
+    }
+    console.log(`  details: ${Math.min(start + BATCH, todo.length)} of ${todo.length}`);
+    await save('details.json', known);
+    await sleep(300);
+  }
+  return known;
+}
+
+/**
+ * The years in a description's parentheses, "(1571–1630)" or "(c. 495 – c. 430 BC)",
+ * which people wrote in the calendar of the day where Wikidata's dates are converted.
+ */
+export function yearsInDescription (description) {
+  const inside = description.match(/\(([^()]*\d{3}[^()]*)\)\s*$/)?.[1];
+  const bc = /\bBCE?\b/.test(inside ?? '');
+  // "(4 BC – AD 30)" mixes the two: leave that to Wikidata's dates
+  if (!inside || (bc && /\bAD\b|\bCE\b/.test(inside))) { return null; }
+  // whole numbers only, so "8th century" is no year
+  const years = [...inside.matchAll(/\b\d{1,4}\b/g)].map(match => Number(match[0]));
+  if (years.length !== 2) { return null; }
+  const sign = bc ? -1 : 1;
+  return { born: sign * years[0], died: sign * years[1] };
+}
+
+function close (a, b) {
+  return a === null || b === null || Math.abs(a - b) <= 3;
+}
+
+function stripParticles (name) {
+  const words = name.split(/\s+/);
+  while (words.length > 1 && PARTICLES.has(words[0].toLowerCase())) { words.shift(); }
+  return words.join(' ');
+}
+
+/** The names, besides the whole name, a typed answer may use. */
+function formsOf (person) {
+  const forms = new Set();
+  for (const family of person.family.filter(name => LATIN.test(name))) {
+    forms.add(family);
+    forms.add(stripParticles(family));
+  }
+  // a one-word name counts only when it's part of the whole name ("Tycho"), not
+  // a nickname ("Freddie" for A. J. Ayer), which could cost a point elsewhere
+  const parts = new Set([...plain(person.name).split(' '), ...person.family.map(plain)]);
+  const aliases = person.aliases
+    .filter(alias => /^[\p{Script=Latin}.'’\- ]+$/u.test(alias) && alias.split(' ').length <= 4 && alias.length >= 3 && alias.length <= 40)
+    .filter(alias => alias !== alias.toUpperCase())
+    .filter(alias => alias.trim().includes(' ') || parts.has(plain(alias)))
+    .sort((a, b) => a.length - b.length)
+    .slice(0, 4);
+  for (const alias of aliases) { forms.add(alias); }
+  forms.delete(person.name);
+  return [...forms].filter(Boolean);
+}
+
+/**
+ * Turns what Wikidata says into the game's person, or null to leave them out.
+ * @param {string} id
+ * @param {{ links: number, groups: string[] }} candidate - fame, and the GROUPS they were found in
+ * @param {object} raw - from details()
+ */
+export function classify (id, candidate, raw) {
+  if (!raw?.name || /^Q\d+$/.test(raw.name)) { return null; }
+  const read = readDescription(raw.description);
+  const text = plain(raw.description);
+  const fromGroups = [...new Set(candidate.groups.map(group => GROUP_FIELD[group]))];
+  const fields = [...read.fields];
+  const widen = keep => {
+    for (const code of fromGroups) { if (keep(FIELDS[code]) && !fields.includes(code)) { fields.push(code); } }
+  };
+  // a general word takes the specific fields Wikidata gives in its subject:
+  // Tolstoy the "author" is a novelist, Michelangelo the "artist" a painter
+  for (const code of read.fields) {
+    if (FIELDS[code].adjective === false) { widen(field => field.category === FIELDS[code].category); }
+  }
+  if (/\bartist\b/.test(text)) { widen(field => field.category === 'Fine Arts'); }
+  // a polymath is no politician for quizbowl, though Wikidata calls Galileo one
+  if (/\bpolymath\b/.test(text)) { widen(field => field.category !== 'History'); }
+  if (!fields.length) {
+    if (read.nonAcademic) { return null; }
+    fields.push(...fromGroups);
+  }
+  // a singer who also plays the piano is pop, not fine arts
+  if (read.nonAcademic && fields.every(code => code === 'performer')) { return null; }
+  for (const code of [...fields]) {
+    const wider = FIELDS[code].also;
+    if (wider && !fields.includes(wider)) { fields.push(wider); }
+  }
+  if (categoriesOf(fields).length === 0) { return null; }
+
+  const fromPlaces = labels => [...new Set(labels.flatMap(nationsOfPlace))];
+  const citizen = fromPlaces(raw.citizenship);
+  const born = fromPlaces(raw.birthplace);
+  const nations = read.nations.length ? read.nations : (citizen.length ? citizen : born);
+  const loose = [...new Set([...nations, ...citizen, ...born])];
+
+  const said = yearsInDescription(raw.description);
+  const years = said && close(said.born, raw.born) && close(said.died, raw.died) ? { ...said } : { born: raw.born, died: raw.died };
+  if (years.born !== null && years.died !== null && years.born > years.died) {
+    // BC dates that came in reversed (Tutankhamun) swap; any others mean nothing
+    if (years.died <= 0) {
+      [years.born, years.died] = [years.died, years.born];
+    } else {
+      years.born = years.died = null;
+    }
+  }
+  const hint = /\b(ancient|bce?)\b/.test(text) ? 'ancient' : /\bmedieval\b/.test(text) ? 'medieval' : '';
+
+  return {
+    id,
+    name: raw.name,
+    description: raw.description,
+    born: years.born,
+    died: years.died,
+    nations,
+    loose: loose.filter(code => !nations.includes(code)),
+    fields,
+    movements: movementsOf([...raw.movements, raw.description]),
+    forms: formsOf(raw),
+    wiki: raw.wiki,
+    hint,
+    links: candidate.links,
+    family: raw.family.map(stripParticles)
+  };
+}
+
+const ROMAN = /^[ivxlc]+$/;
+const NOT_FAMILY = new Set(['jr', 'sr', 'great', 'elder', 'younger', 'the']);
+const LATIN = /^[\p{Script=Latin}.'’\- ]+$/u;
+
+/**
+ * What someone's questions could be counted by (`candidate`) and the word
+ * others might share with them (`word`). The English name is the guide, not
+ * Wikidata's family name, which can be a spelling questions never use
+ * ("Kopernikus", "van Wesel").
+ */
+function nameParts (person) {
+  const name = person.name.replace(/\s*\(.*\)$/, '').trim();
+  const words = plain(name).split(' ');
+  if (words.length === 1) { return { candidate: name, word: words[0] }; }
+  // "Louis the German", "Charles the Simple": only the whole name is theirs
+  if (/\sthe\s/i.test(name)) { return { candidate: null, word: null }; }
+  // "Louis XIV of France", "Augustine of Hippo": known by what comes before "of"
+  const of = name.match(/^(.+?) of [A-Z]/);
+  if (of) {
+    const before = plain(of[1]).split(' ');
+    const known = before.some(w => ROMAN.test(w)) || (before.length === 1 && before[0].length >= 5);
+    return known ? { candidate: of[1], word: before.join(' ') } : { candidate: null, word: null };
+  }
+  // the family name first, as in Chinese, Japanese, and Korean names: "Mao Zedong"
+  const first = person.family.filter(f => LATIN.test(f)).find(f => plain(f) === words[0] && words[0].length >= 3);
+  if (first) { return { candidate: first, word: words[0] }; }
+  // otherwise the last word, unless that is a numeral or "the Great"
+  let i = words.length - 1;
+  while (i > 0 && (ROMAN.test(words[i]) || NOT_FAMILY.has(words[i]))) { i--; }
+  const last = i === words.length - 1 && words[i].length >= 4;
+  return { candidate: last ? name.split(/\s+/).pop() : null, word: words[i] };
+}
+
+/** Places and nationalities that are also family names: Jack London, Anatole France. */
+const PLACE_WORDS = new Set([
+  ...Object.values(NATIONS).flatMap(nation => nation.words),
+  ...('paris london chicago berlin vienna rome athens sparta troy florence venice milan naples madrid lisbon moscow ' +
+    'boston houston dallas denver austin phoenix aachen hamburg york jersey kent essex holland jordan chad georgia ' +
+    'victoria columbia carolina virginia').split(' ')
+]);
+
+/**
+ * The name each person's questions are counted by, as `key`. A one-word name
+ * counts only when it is theirs alone: not an ordinary word (`words`, from
+ * englishWords, and COMMON), a place or nationality, someone else's first
+ * name (Claude is Monet's, not Albert Claude's), or a name shared with someone
+ * less than half as famous.
+ * @param {object[]} people
+ * @param {Set<string>} [words] - names that are also ordinary English words
+ */
+export function assignKeys (people, words = new Set()) {
+  const parts = new Map(people.map(person => [person, nameParts(person)]));
+  const firstNames = new Map();
+  for (const person of people) {
+    const tokens = plain(person.name.replace(/\s*\(.*\)$/, '')).split(' ');
+    if (tokens.length < 2) { continue; }
+    if (!firstNames.has(tokens[0])) { firstNames.set(tokens[0], new Set()); }
+    firstNames.get(tokens[0]).add(person.id);
+  }
+  const someoneElsesFirst = (word, person) => [...(firstNames.get(word) ?? [])].some(id => id !== person.id);
+  // a word anywhere in several people's names goes to whoever is at least
+  // twice as famous as the rest: Cornelius Agrippa's questions are mostly
+  // Marcus Agrippa's, and "Amadeus" is Mozart's, not Rambo Amadeus's
+  const sharers = new Map();
+  for (const [person, { word }] of parts) {
+    const tokens = new Set(plain(person.name.replace(/\s*\(.*\)$/, '')).split(' '));
+    if (word) { tokens.add(word); }
+    for (const token of tokens) {
+      if (!sharers.has(token)) { sharers.set(token, []); }
+      sharers.get(token).push(person);
+    }
+  }
+  const owner = new Map();
+  for (const [word, list] of sharers) {
+    const sorted = [...list].sort((a, b) => b.links - a.links);
+    if (sorted.length === 1 || sorted[0].links >= 2 * sorted[1].links) { owner.set(word, sorted[0].id); }
+  }
+  for (const [person, { candidate, word }] of parts) {
+    const fixed = FIXES[person.id]?.key;
+    const clash = COMMON.has(word) || PLACE_WORDS.has(word) || words.has(word) || someoneElsesFirst(word, person);
+    const ours = candidate && !clash && owner.get(word) === person.id;
+    person.key = clean(fixed ?? (ours ? candidate : wholeName(person)));
+    // a one-word name that isn't theirs alone ("Mark", a 4th-century pope) has
+    // no longer name to fall back on, so its count says nothing about them
+    person.uncountable = !fixed && !ours && !person.key.includes(' ');
+  }
+}
+
+// a name ending in "." never matches qbreader's whole-word search
+const clean = name => name.trim().replace(/[^\p{L}\p{N}]+$/u, '');
+
+/** The whole name, without a "(disambiguation)" or a "Jr.", which questions often leave off. */
+function wholeName (person) {
+  return clean(person.name.replace(/\s*\(.*\)$/, '').replace(/,?\s+(jr|sr)\.?$/i, ''));
+}
+
+/**
+ * The last check on one-word keys: a real surname's questions name the whole
+ * person often (Gibbs 6%, Mozart 30%), while a word that is mostly something
+ * else almost never does (Vandana Shiva 1%, the god Shiva the rest). A key in
+ * 50 or more questions whose whole name, or first and last name, is in under
+ * 2% of them is counted by the whole name instead.
+ */
+export async function checkKeys (people, counts) {
+  const suspects = people.filter(person => FIXES[person.id]?.key === undefined && !person.key.includes(' ') &&
+    person.key !== wholeName(person) && (counts[person.key] ?? 0) >= 50);
+  const anchors = person => {
+    const whole = wholeName(person);
+    const words = whole.split(/\s+/);
+    return words.length > 2 ? [whole, `${words[0]} ${words[words.length - 1]}`] : [whole];
+  };
+  await countAll(suspects.flatMap(anchors), counts);
+  for (const person of suspects) {
+    const anchor = Math.max(...anchors(person).map(name => counts[name] ?? 0));
+    if (anchor < counts[person.key] / 50) { person.key = wholeName(person); }
+  }
+}
+
+/**
+ * High school questions (tossups and bonuses) whose answer or text has the key
+ * as a whole word, ignoring case and accents. A key starting "lower:" counts
+ * the rest in lowercase only, which tells a word from a name.
+ */
+async function countAll (keys, counts) {
+  const todo = [...new Set(keys)].filter(key => counts[key] === undefined);
+  if (!todo.length) { return counts; }
+  let done = 0;
+  async function worker () {
+    while (todo.length) {
+      const key = todo.pop();
+      const lower = key.startsWith('lower:');
+      const params = new URLSearchParams({
+        queryString: lower ? key.slice(6) : key,
+        caseSensitive: String(lower),
+        exactPhrase: 'true',
+        searchType: 'all',
+        questionType: 'all',
+        difficulties: HIGH_SCHOOL,
+        categories: ACADEMIC,
+        maxReturnLength: '1'
+      });
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const response = await fetch(`${QBREADER}?${params}`, { headers: { 'User-Agent': AGENT } });
+          if (!response.ok) { throw new Error(String(response.status)); }
+          const data = await response.json();
+          counts[key] = data.tossups.count + data.bonuses.count;
+          break;
+        } catch (error) {
+          if (attempt >= 4) { throw new Error(`qbreader.org, counting "${key}": ${error.message}`); }
+          await sleep(3000 * attempt);
+        }
+      }
+      done++;
+      if (done % 250 === 0) {
+        console.log(`  counted ${done}, ${todo.length} to go`);
+        await save('counts.json', counts);
+      }
+      await sleep(PAUSE);
+    }
+  }
+  await Promise.all(Array.from({ length: WORKERS }, worker));
+  await save('counts.json', counts);
+  return counts;
+}
+
+// a value as the house style writes it, so lint passes people.js as it is
+function literal (value) {
+  if (value === null || typeof value === 'number') { return String(value); }
+  return `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' ')}'`;
+}
+
+function row (person) {
+  return [
+    Number(person.id.slice(1)),
+    person.name,
+    person.description,
+    person.born,
+    person.died,
+    person.nations.join(' '),
+    person.loose.join(' '),
+    person.fields.join(' '),
+    person.movements.join('|'),
+    person.hs,
+    person.forms.join('|'),
+    person.wiki === person.name.replace(/ /g, '_') ? '' : person.wiki,
+    person.hint,
+    person.key === person.name ? '' : person.key
+  ];
+}
+
+async function main () {
+  if (process.argv.includes('--refresh')) { await rm(CACHE, { recursive: true, force: true }); }
+  await mkdir(CACHE, { recursive: true });
+  if (process.argv.includes('--refresh-wikidata')) {
+    for (const name of ['candidates.json', 'details.json']) { await rm(new URL(name, CACHE), { force: true }); }
+  }
+
+  console.log('Who is in each occupation (Wikidata)');
+  let found = await load('candidates.json', null);
+  if (!found) {
+    found = await candidates();
+    await save('candidates.json', found);
+  }
+  const ids = Object.keys(found);
+  console.log(`${ids.length} people`);
+
+  console.log('What Wikidata says about them');
+  const known = await details(ids, await load('details.json', {}));
+
+  const people = classifyAll(found, known);
+  console.log(`${people.length} with an academic field`);
+
+  console.log('Telling family names from ordinary words (qbreader.org)');
+  const counts = await load('counts.json', {});
+  assignKeys(people, await englishWords(people, counts));
+
+  console.log('Counting high school questions (qbreader.org)');
+  await countAll(people.map(person => person.key), counts);
+  await checkKeys(people, counts);
+  await countAll(people.map(person => person.key), counts);
+  // someone whose name can't be counted stays only if famous enough
+  // (Moses, King David), with every question naming them
+  for (const person of people) { person.hs = person.uncountable && person.links < FAMOUS ? 0 : counts[person.key]; }
+
+  const kept = await writePeople(people);
+  console.log(`${kept} kept: in a high school question, or in ${FAMOUS}+ Wikipedias`);
+  console.log(`Wrote ${OUT.pathname}`);
+}
+
+/**
+ * One-word names that are also ordinary words ("Glass", "Born", "Major"), as
+ * qbreader shows them: an ordinary word turns up in lowercase in at least a
+ * quarter of the questions with it, and a name ("kepler") almost never. The
+ * search ignores accents, so Arvo Pärt's "Pärt" is "part" there.
+ * @returns {Promise<Set<string>>} the words, as plain() has them
+ */
+async function englishWords (people, counts) {
+  const names = new Set();
+  for (const person of people) {
+    const { candidate } = nameParts(person);
+    if (candidate && !candidate.includes(' ')) { names.add(candidate); }
+  }
+  await countAll([...names], counts);
+  const common = [...names].filter(name => counts[name] >= 20);
+  await countAll(common.map(name => `lower:${plain(name)}`), counts);
+  return new Set(common.filter(name => counts[`lower:${plain(name)}`] >= counts[name] / 4).map(name => plain(name)));
+}
+
+/** Everyone the build keeps from what Wikidata said, each with the name to count by. */
+export function classifyAll (found, known) {
+  const people = Object.keys(found).map(id => classify(id, found[id], known[id])).filter(Boolean);
+  assignKeys(people);
+  return people;
+}
+
+/**
+ * Writes people.js: everyone counted (`hs`) in a high school question, or
+ * famous enough to count anyway.
+ * @returns {Promise<number>} how many were kept
+ */
+export async function writePeople (people) {
+  const kept = people
+    .filter(person => person.hs > 0 || person.links >= FAMOUS)
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const header = `// The name game's people, made by tools/build-name-game.js from Wikidata and
+// qbreader.org on ${new Date().toISOString().slice(0, 10)}. Don't edit by hand: put fixes in fixes.js.
+// Each row: Wikidata number, name, description, born, died, nationalities,
+// other nationalities (citizenship or birthplace, which spare a wrong answer
+// its point but don't count), fields, movements, high school questions,
+// other names that count, English Wikipedia title when it isn't the name,
+// "ancient" or "medieval" when the description says so, and the name the
+// questions were counted by when it isn't the whole name.
+`;
+  const body = kept.map(person => `  [${row(person).map(literal).join(', ')}]`).join(',\n');
+  const built = new Date().toISOString().slice(0, 10);
+  await writeFile(OUT, `${header}\nexport const BUILT = '${built}';\n\nexport const PEOPLE = [\n${body}\n];\n`);
+  return kept.length;
+}
+
+// run when called from the command line, not when the tests import it
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(error => {
+    console.error(error);
+    process.exit(1);
+  });
+}
