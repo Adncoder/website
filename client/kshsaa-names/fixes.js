@@ -22,5 +22,7 @@ export const FIXES = {
   // "Nobel" is nearly always the prize, not the man
   Q23810: { key: 'Alfred Nobel' },
   // "led the Israelites out of Egypt" made him Egyptian
-  Q9077: { nations: '' }
+  Q9077: { nations: '' },
+  // Claude Michel, the sculptor everyone calls Clodion
+  Q2979538: { key: 'Clodion', forms: 'Clodion' }
 };

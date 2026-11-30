@@ -557,9 +557,10 @@ teaches exactly that.
 
 `/kshsaa-names/` drills the first half of the Yaphe method, knowing every
 possible answer for a context: name everyone who fits "Science, 16th century",
-then "German", then "botanist". It is a static page like Math practice: no
-server code, nothing saved but the settings, and its files are real browser
-modules, so lint reads them as code.
+then "German", then "botanist". It is a static page like Math practice:
+nothing saved but the settings, and its files are real browser modules, so
+lint reads them as code. The one piece of server code zips the 2 MB list of
+people (`routes/kshsaa-names.js`), since nothing else here is compressed.
 
 **A round** is three stages of adjectives (`makeRound` in `game.js`): a
 subject plus an era or a nationality (both, when one leaves too many:
@@ -574,8 +575,10 @@ team plays the same one.
 
 **Scoring** (`rarity` and `submit` in `game.js`, also shown on the page):
 - A name that fits scores by how many high school questions it's in: 100 or
-  more is 1, 30-99 is 2, 10-29 is 3, 1-9 is 4, and none is 1, since knowing
-  someone who never comes up won't win a tossup.
+  more is 1, 30-99 is 2, 10-29 is 3, 1-9 is 4. Someone in none but a college
+  or open question (difficulty 6-10) is a deep cut and scores 4 too (Pierre
+  Puget); someone in no question at all scores 1, since knowing them won't
+  win a tossup.
 - At each new adjective the player ticks which of their names still fit
   (`sortNames`): +1 for each right tick, -1 for each wrong one. An unticked
   name leaves play, and one that still fit is dropped for good. So naming
@@ -617,12 +620,13 @@ first.
 
 **The list** (`people.js`) is built by `node tools/build-name-game.js`. It
 asks Wikidata for everyone with one of about 60 occupations in at least that
-group's number of Wikipedia languages (writers need 80, painters 35, so each
-subject gets its share). It keeps those whose description names an academic
-field, or names no other kind of fame (`NON_ACADEMIC`), and then counts each
-one's high school questions on qbreader.org (difficulty 2-5, every category
-but Pop Culture). Who has none is left out unless they are in 100 or more
-Wikipedias. The first run takes about half an hour; `.name-game-cache/` keeps
+group's number of Wikipedia languages: writers need 80, but sculptors only 15
+and painters 20, since quizbowl asks deep there (Germain Pilon is in 18). It
+keeps those whose description names an academic field, or names no other kind
+of fame (`NON_ACADEMIC`), and then counts each one's high school questions on
+qbreader.org (difficulty 2-5, every category but Pop Culture). Who has none
+has their college and open questions counted, and is left out only with none
+of those either, unless they are in 100 or more Wikipedias. The first run takes about half an hour; `.name-game-cache/` keeps
 every answer, so a rerun takes seconds, and `--refresh-wikidata` asks Wikidata
 again while keeping the counts.
 
@@ -640,9 +644,10 @@ name counts instead, without a "Jr.", whenever that word isn't theirs alone:
 - an ordinary word: one in `COMMON`, or one qbreader finds in lowercase in a
   quarter of its questions (`englishWords`). That catches "Glass", "Born", and
   Arvo Pärt's "Pärt", which the accent-blind search reads as "part",
-- or a key in 50+ questions whose whole name, or first and last name, is in
+- or a key in 20+ questions whose whole name, or first and last name, is in
   under 2% of them (`checkKeys`). Real surnames run 6% and up (Gibbs) and
-  collisions 1% and under (Vandana Shiva and the god).
+  collisions 1% and under (Vandana Shiva and the god, Pierre Puget and Puget
+  Sound).
 
 Someone known by one name that isn't theirs alone (Pope Mark) can't be counted
 at all, so they stay in only if famous enough (`FAMOUS`). Counting by one name

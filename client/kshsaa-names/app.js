@@ -69,7 +69,8 @@ function fillSettings () {
     if (saved[key] !== undefined && [...$(id).options].some(o => o.value === saved[key])) { $(id).value = saved[key]; }
   }
   const asked = people.filter(person => person.questions > 0).length;
-  $('data-note').textContent = `${people.length.toLocaleString()} people from Wikidata, ${asked.toLocaleString()} of them in qbreader.org's high school questions (difficulty 2 to 5), as of ${BUILT}.`;
+  const deep = people.filter(person => !person.questions && person.deep).length;
+  $('data-note').textContent = `${people.length.toLocaleString()} people from Wikidata as of ${BUILT}: ${asked.toLocaleString()} in qbreader.org's high school questions (difficulty 2 to 5), and ${deep.toLocaleString()} deep cuts, only in college and open ones.`;
 }
 
 function chip (adjective, isNew) {
@@ -255,8 +256,13 @@ function onName (event) {
   input.value = '';
   const person = result.person === undefined ? null : game.people[result.person];
   if (result.kind === 'right') {
-    const count = person.questions === 1 ? '1 high school question' : `${person.questions.toLocaleString()} high school questions`;
-    say('good', `✓ ${person.name} +${result.points}`, `${count}.`);
+    const plural = (n, what) => `${n.toLocaleString()} ${what}${n === 1 ? '' : 's'}`;
+    const count = person.questions || !person.deep
+      ? `${plural(person.questions, 'high school question')}.`
+      : person.deep < 0
+        ? 'A deep cut: a name others share, so their questions can\'t be counted.'
+        : `A deep cut: only in college and open questions (${person.deep.toLocaleString()}).`;
+    say('good', `✓ ${person.name} +${result.points}`, count);
   } else if (result.kind === 'wrong') {
     say('bad', `✗ ${result.why}. −1`);
   } else if (result.kind === 'loose') {
@@ -304,12 +310,20 @@ function link (href, text) {
   return a;
 }
 
+// their high school questions, or for a deep cut their college and open ones
 function questionsLink (person) {
+  if (person.deep < 0) {
+    const unknown = document.createElement('span');
+    unknown.textContent = '?';
+    unknown.title = 'A one-word name other people share, so it can\'t be counted';
+    return unknown;
+  }
+  const deep = !person.questions && person.deep > 0;
   const url = new URL('https://www.qbreader.org/db');
   url.searchParams.set('q', person.key);
   url.searchParams.set('exactPhrase', 'true');
-  url.searchParams.set('difficulties', '2,3,4,5');
-  return link(url.href, person.questions.toLocaleString());
+  url.searchParams.set('difficulties', deep ? '6,7,8,9,10' : '2,3,4,5');
+  return link(url.href, deep ? `${person.deep.toLocaleString()} college` : person.questions.toLocaleString());
 }
 
 function cell (content, className = '') {
@@ -332,7 +346,7 @@ function stageTable (stage) {
   const table = document.createElement('table');
   table.className = 'everyone';
   const header = document.createElement('tr');
-  for (const [text, className] of [['', ''], ['Name', ''], ['Who', 'who-col'], ['Points', 'num'], ['HS questions', 'num']]) {
+  for (const [text, className] of [['', ''], ['Name', ''], ['Who', 'who-col'], ['Points', 'num'], ['Questions', 'num']]) {
     const th = document.createElement('th');
     th.textContent = text;
     if (className) { th.className = className; }
@@ -355,7 +369,7 @@ function stageTable (stage) {
     const who = document.createElement('span');
     who.className = 'who';
     who.textContent = whoWas(person);
-    tr.append(cell(game.named.has(i) ? '✓' : '–'), cell(name), cell(who, 'who-col'), cell(String(rarity(person.questions)), 'num'), cell(questionsLink(person), 'num'));
+    tr.append(cell(game.named.has(i) ? '✓' : '–'), cell(name), cell(who, 'who-col'), cell(String(rarity(person.questions, person.deep)), 'num'), cell(questionsLink(person), 'num'));
     return tr;
   });
   table.append(...rows.slice(0, ROWS_SHOWN));
