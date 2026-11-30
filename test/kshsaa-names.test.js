@@ -98,7 +98,11 @@ test('movements are named once each', () => {
 });
 
 test('points go up as names get rarer, and someone in no question scores 1', () => {
-  assert.deepEqual([400, 100, 99, 30, 29, 10, 9, 1, 0].map(rarity), [1, 1, 2, 2, 3, 3, 4, 4, 1]);
+  assert.deepEqual([400, 100, 99, 30, 29, 10, 9, 1, 0].map(questions => rarity(questions)), [1, 1, 2, 2, 3, 3, 4, 4, 1]);
+  assert.equal(rarity(0, 8), 4, 'only in college and open questions: a deep cut, worth the most');
+  assert.equal(rarity(0, 0), 1, 'in no question at all');
+  assert.equal(rarity(0, -1), 4, 'a one-word name others share, which can\'t be counted (Myron)');
+  assert.equal(rarity(12, 0), 3, 'college questions only matter with no high school ones');
 });
 
 test('eras count ten working years, or a whole short career', () => {
@@ -325,7 +329,7 @@ test('people.js: every row is whole and uses known words', () => {
   assert.ok(all.length > 1000, `only ${all.length} people`);
   const ids = new Set();
   for (const row of PEOPLE) {
-    assert.equal(row.length, 14, `row ${row[1]}`);
+    assert.equal(row.length, 15, `row ${row[1]}`);
     assert.ok(!ids.has(row[0]), `${row[1]} twice`);
     ids.add(row[0]);
   }

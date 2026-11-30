@@ -11,17 +11,22 @@ import { CATEGORIES, FIELDS, NATIONS, categoriesOf, plain } from './vocab.js';
 
 /**
  * Points for naming someone, by how many high school questions they're in:
- * each step down is about three times rarer. Someone in none still counts,
- * but only 1, since knowing them won't win a tossup.
- * @param {number} questions
+ * each step down is about three times rarer. Someone in none but a college or
+ * open question is the deepest cut (Pierre Puget) and scores the most; someone
+ * in no question at all still counts, but only 1, since knowing them won't
+ * win a tossup.
+ * @param {number} questions - high school questions
+ * @param {number} [deep] - college and open questions, for someone in no high
+ *   school one; -1 when a one-word name they share can't be counted (Myron,
+ *   whose name is also Myron Scholes's), which makes a deep cut too
  * @returns {number}
  */
-export function rarity (questions) {
+export function rarity (questions, deep = 0) {
   if (questions >= 100) { return 1; }
   if (questions >= 30) { return 2; }
   if (questions >= 10) { return 3; }
   if (questions >= 1) { return 4; }
-  return 1;
+  return deep ? 4 : 1;
 }
 
 const words = text => String(text ?? '').split(' ').filter(Boolean);
@@ -40,6 +45,7 @@ const bars = text => String(text ?? '').split('|').filter(Boolean);
  * @property {string[]} categories
  * @property {string[]} movements
  * @property {number} questions - high school questions naming them
+ * @property {number} deep - college and open questions naming them, for someone in no high school one (-1: can't be counted)
  * @property {string[]} forms - other names that count
  * @property {string} wiki - English Wikipedia title
  * @property {string} hint - "ancient" or "medieval" when the description says so
@@ -54,7 +60,7 @@ const bars = text => String(text ?? '').split('|').filter(Boolean);
  */
 export function decode (rows, fixes = {}) {
   const people = [];
-  for (const [number, name, description, born, died, nations, loose, fields, movements, questions, forms, wiki, hint, key] of rows) {
+  for (const [number, name, description, born, died, nations, loose, fields, movements, questions, forms, wiki, hint, key, deep] of rows) {
     const id = `Q${number}`;
     const fix = fixes[id] ?? {};
     if (fix.drop) { continue; }
@@ -70,6 +76,7 @@ export function decode (rows, fixes = {}) {
       categories: [],
       movements: bars(fix.movements ?? movements),
       questions,
+      deep: Number(deep) || 0,
       forms: [...bars(forms), ...bars(fix.forms)],
       wiki: wiki || name.replace(/ /g, '_'),
       hint: fix.hint ?? hint ?? '',
@@ -523,7 +530,7 @@ export function submit (game, index, text) {
   const right = fresh.filter(i => fitsAll(game.people[i], adjectives));
   if (right.length) {
     const person = byQuestions(right);
-    const points = rarity(game.people[person].questions);
+    const points = rarity(game.people[person].questions, game.people[person].deep);
     game.score += points;
     game.mine.push({ person, stage: game.stage, points });
     game.named.set(person, { stage: game.stage, points });

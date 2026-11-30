@@ -29,6 +29,7 @@ const WIKIDATA = 'https://query.wikidata.org/sparql';
 const QBREADER = 'https://www.qbreader.org/api/query';
 const AGENT = 'NameGameBuilder/1.0';
 const HIGH_SCHOOL = '2,3,4,5';
+const HARDER = '6,7,8,9,10';
 const ACADEMIC = 'Literature,History,Science,Fine Arts,Religion,Mythology,Philosophy,Social Science,Current Events,Geography,Other Academic';
 /** Wikipedia languages that keep someone in with no high school questions. */
 const FAMOUS = 100;
@@ -39,33 +40,33 @@ const PAUSE = 150; // ms between one worker's qbreader requests: well under its 
 /** [occupation, Wikidata id, fewest Wikipedia languages, the field it means] */
 const GROUPS = [
   ['writer', 'Q36180', 80, 'writer'],
-  ['poet', 'Q49757', 60, 'poet'],
-  ['novelist', 'Q6625963', 60, 'novelist'],
-  ['playwright', 'Q214917', 50, 'playwright'],
-  ['painter', 'Q1028181', 35, 'painter'],
-  ['sculptor', 'Q1281618', 40, 'sculptor'],
-  ['architect', 'Q42973', 40, 'architect'],
-  ['composer', 'Q36834', 45, 'composer'],
+  ['poet', 'Q49757', 40, 'poet'],
+  ['novelist', 'Q6625963', 40, 'novelist'],
+  ['playwright', 'Q214917', 35, 'playwright'],
+  ['painter', 'Q1028181', 20, 'painter'],
+  ['sculptor', 'Q1281618', 15, 'sculptor'],
+  ['architect', 'Q42973', 20, 'architect'],
+  ['composer', 'Q36834', 30, 'composer'],
   ['photographer', 'Q33231', 60, 'photographer'],
-  ['physicist', 'Q169470', 45, 'physicist'],
-  ['chemist', 'Q593644', 45, 'chemist'],
+  ['physicist', 'Q169470', 30, 'physicist'],
+  ['chemist', 'Q593644', 30, 'chemist'],
   ['biologist', 'Q864503', 40, 'biologist'],
   ['botanist', 'Q2374149', 35, 'botanist'],
   ['zoologist', 'Q350979', 40, 'biologist'],
   ['naturalist', 'Q18805', 40, 'biologist'],
-  ['astronomer', 'Q11063', 40, 'astronomer'],
-  ['mathematician', 'Q170790', 45, 'mathematician'],
+  ['astronomer', 'Q11063', 25, 'astronomer'],
+  ['mathematician', 'Q170790', 30, 'mathematician'],
   ['geologist', 'Q520549', 30, 'geologist'],
   ['physician', 'Q39631', 50, 'physician'],
   ['inventor', 'Q205375', 60, 'engineer'],
   ['engineer', 'Q81096', 60, 'engineer'],
-  ['philosopher', 'Q4964182', 50, 'philosopher'],
-  ['economist', 'Q188094', 50, 'economist'],
+  ['philosopher', 'Q4964182', 30, 'philosopher'],
+  ['economist', 'Q188094', 35, 'economist'],
   ['psychologist', 'Q212980', 40, 'psychologist'],
   ['sociologist', 'Q2306091', 40, 'sociologist'],
   ['anthropologist', 'Q4773904', 40, 'anthropologist'],
   ['linguist', 'Q14467526', 50, 'linguist'],
-  ['theologian', 'Q1234713', 50, 'theologian'],
+  ['theologian', 'Q1234713', 30, 'theologian'],
   ['religious leader', 'Q15995642', 30, 'cleric'],
   ['priest', 'Q42603', 30, 'cleric'],
   ['Catholic priest', 'Q250867', 60, 'cleric'],
@@ -408,7 +409,11 @@ export function assignKeys (people, words = new Set()) {
     if (!firstNames.has(tokens[0])) { firstNames.set(tokens[0], new Set()); }
     firstNames.get(tokens[0]).add(person.id);
   }
-  const someoneElsesFirst = (word, person) => [...(firstNames.get(word) ?? [])].some(id => id !== person.id);
+  // only someone at least half as famous: Polykleitos the Younger doesn't take
+  // "Polykleitos" from Polykleitos
+  const links = new Map(people.map(person => [person.id, person.links]));
+  const someoneElsesFirst = (word, person) => [...(firstNames.get(word) ?? [])]
+    .some(id => id !== person.id && links.get(id) >= person.links / 2);
   // a word anywhere in several people's names goes to whoever is at least
   // twice as famous as the rest: Cornelius Agrippa's questions are mostly
   // Marcus Agrippa's, and "Amadeus" is Mozart's, not Rambo Amadeus's
@@ -449,12 +454,13 @@ function wholeName (person) {
  * The last check on one-word keys: a real surname's questions name the whole
  * person often (Gibbs 6%, Mozart 30%), while a word that is mostly something
  * else almost never does (Vandana Shiva 1%, the god Shiva the rest). A key in
- * 50 or more questions whose whole name, or first and last name, is in under
- * 2% of them is counted by the whole name instead.
+ * 20 or more questions whose whole name, or first and last name, is in under
+ * 2% of them is counted by the whole name instead: Pierre Puget's "Puget" is
+ * mostly Puget Sound.
  */
 export async function checkKeys (people, counts) {
   const suspects = people.filter(person => FIXES[person.id]?.key === undefined && !person.key.includes(' ') &&
-    person.key !== wholeName(person) && (counts[person.key] ?? 0) >= 50);
+    person.key !== wholeName(person) && (counts[person.key] ?? 0) >= 20);
   const anchors = person => {
     const whole = wholeName(person);
     const words = whole.split(/\s+/);
@@ -470,7 +476,8 @@ export async function checkKeys (people, counts) {
 /**
  * High school questions (tossups and bonuses) whose answer or text has the key
  * as a whole word, ignoring case and accents. A key starting "lower:" counts
- * the rest in lowercase only, which tells a word from a name.
+ * the rest in lowercase only, which tells a word from a name, and one starting
+ * "hard:" counts college and open questions (difficulty 6-10) instead.
  */
 async function countAll (keys, counts) {
   const todo = [...new Set(keys)].filter(key => counts[key] === undefined);
@@ -480,13 +487,14 @@ async function countAll (keys, counts) {
     while (todo.length) {
       const key = todo.pop();
       const lower = key.startsWith('lower:');
+      const harder = key.startsWith('hard:');
       const params = new URLSearchParams({
-        queryString: lower ? key.slice(6) : key,
+        queryString: key.slice(lower ? 6 : harder ? 5 : 0),
         caseSensitive: String(lower),
         exactPhrase: 'true',
         searchType: 'all',
         questionType: 'all',
-        difficulties: HIGH_SCHOOL,
+        difficulties: harder ? HARDER : HIGH_SCHOOL,
         categories: ACADEMIC,
         maxReturnLength: '1'
       });
@@ -536,7 +544,8 @@ function row (person) {
     person.forms.join('|'),
     person.wiki === person.name.replace(/ /g, '_') ? '' : person.wiki,
     person.hint,
-    person.key === person.name ? '' : person.key
+    person.key === person.name ? '' : person.key,
+    person.hs > 0 ? '' : person.deep ?? 0
   ];
 }
 
@@ -570,12 +579,24 @@ async function main () {
   await countAll(people.map(person => person.key), counts);
   await checkKeys(people, counts);
   await countAll(people.map(person => person.key), counts);
-  // someone whose name can't be counted stays only if famous enough
-  // (Moses, King David), with every question naming them
-  for (const person of people) { person.hs = person.uncountable && person.links < FAMOUS ? 0 : counts[person.key]; }
+  // a famous someone whose name can't be counted keeps every question naming
+  // it (Moses, King David: 1 point either way). Anyone else from before 1900 is
+  // a deep cut (deep -1: Myron, whose name is also Myron Scholes's); a modern
+  // one-name pop star (C418, V) is left out.
+  for (const person of people) {
+    const uncounted = person.uncountable && person.links < FAMOUS;
+    person.hs = uncounted ? 0 : counts[person.key];
+    if (uncounted && (person.born === null || person.born < 1900)) { person.deep = -1; }
+  }
+  // someone in no high school question may still come up in college and open
+  // sets (Pierre Puget): a deep cut, worth the most
+  console.log('Counting college and open questions for those in no high school one (qbreader.org)');
+  const unasked = people.filter(person => !person.hs && !person.uncountable);
+  await countAll(unasked.map(person => `hard:${person.key}`), counts);
+  for (const person of unasked) { person.deep = counts[`hard:${person.key}`]; }
 
   const kept = await writePeople(people);
-  console.log(`${kept} kept: in a high school question, or in ${FAMOUS}+ Wikipedias`);
+  console.log(`${kept} kept: in a high school, college, or open question, or in ${FAMOUS}+ Wikipedias`);
   console.log(`Wrote ${OUT.pathname}`);
 }
 
@@ -606,13 +627,13 @@ export function classifyAll (found, known) {
 }
 
 /**
- * Writes people.js: everyone counted (`hs`) in a high school question, or
- * famous enough to count anyway.
+ * Writes people.js: everyone counted in a high school question (`hs`) or a
+ * college or open one (`deep`), or famous enough to count anyway.
  * @returns {Promise<number>} how many were kept
  */
 export async function writePeople (people) {
   const kept = people
-    .filter(person => person.hs > 0 || person.links >= FAMOUS)
+    .filter(person => person.hs > 0 || person.deep > 0 || person.deep === -1 || person.links >= FAMOUS)
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const header = `// The name game's people, made by tools/build-name-game.js from Wikidata and
 // qbreader.org on ${new Date().toISOString().slice(0, 10)}. Don't edit by hand: put fixes in fixes.js.
@@ -620,8 +641,10 @@ export async function writePeople (people) {
 // other nationalities (citizenship or birthplace, which spare a wrong answer
 // its point but don't count), fields, movements, high school questions,
 // other names that count, English Wikipedia title when it isn't the name,
-// "ancient" or "medieval" when the description says so, and the name the
-// questions were counted by when it isn't the whole name.
+// "ancient" or "medieval" when the description says so, the name the
+// questions were counted by when it isn't the whole name, and for someone in
+// no high school question, how many college and open questions name them
+// (-1 when a one-word name they share can't be counted).
 `;
   const body = kept.map(person => `  [${row(person).map(literal).join(', ')}]`).join(',\n');
   const built = new Date().toISOString().slice(0, 10);
