@@ -811,7 +811,9 @@ The board is not public: a player
 signs in with their code, or anyone with a stats or reader sign-in sees it, and
 only the stats password manages players and prizes. The add-on's "Open the
 leaderboard" passes the code after the `#`, which never reaches the server's
-logs, and the page signs in with it and takes it out of the address. Wrong codes
+logs, and the page signs in with it and takes it out of the address. Sign out,
+beside "Signed in as", drops only the code's sign-in, so a coach who tried a
+player's view still sees the board through their stats sign-in. Wrong codes
 are capped per address and sends per player.
 
 Every Anki name the add-on uses was checked to exist in Anki 26.5's own files:
