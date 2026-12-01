@@ -28,8 +28,8 @@ export const FIELDS = {
   playwright: { label: 'playwright', category: 'Literature', words: ['playwright', 'dramatist'] },
   writer: { label: 'writer', category: 'Literature', words: ['writer', 'author', 'essayist', 'short story writer', 'man of letters', 'satirist', 'literary critic', 'fabulist', 'diarist', 'memoirist', 'humorist'], adjective: false },
   physicist: { label: 'physicist', category: 'Science', words: ['physicist'] },
-  chemist: { label: 'chemist', category: 'Science', words: ['chemist', 'biochemist'] },
-  biologist: { label: 'biologist', category: 'Science', words: ['biologist', 'microbiologist', 'geneticist', 'zoologist', 'naturalist', 'entomologist', 'ornithologist', 'ecologist', 'physiologist', 'anatomist', 'embryologist', 'paleontologist', 'ethologist', 'primatologist'] },
+  chemist: { label: 'chemist', category: 'Science', words: ['chemist', 'biochemist', 'alchemist'] },
+  biologist: { label: 'biologist', category: 'Science', words: ['biologist', 'microbiologist', 'geneticist', 'zoologist', 'naturalist', 'natural historian', 'entomologist', 'ornithologist', 'ecologist', 'physiologist', 'anatomist', 'embryologist', 'paleontologist', 'ethologist', 'primatologist'] },
   botanist: { label: 'botanist', category: 'Science', words: ['botanist', 'mycologist'], also: 'biologist' },
   astronomer: { label: 'astronomer', category: 'Science', words: ['astronomer', 'astrophysicist', 'cosmologist'] },
   mathematician: { label: 'mathematician', category: 'Science', words: ['mathematician', 'statistician'] },
@@ -46,10 +46,20 @@ export const FIELDS = {
   linguist: { label: 'linguist', category: 'Social Science', words: ['linguist', 'philologist', 'grammarian', 'lexicographer'] },
   politicalScientist: { label: 'political scientist', category: 'Social Science', words: ['political scientist'] },
   theologian: { label: 'theologian', category: 'Religion', words: ['theologian', 'church father', 'doctor of the church'] },
-  pope: { label: 'pope', category: 'Religion', words: ['pope', 'antipope'] },
+  pope: { label: 'pope', category: 'Religion', words: ['pope', 'antipope', 'head of the catholic church'] },
   cleric: { label: 'religious leader', category: 'Religion', words: ['religious leader', 'priest', 'bishop', 'archbishop', 'cardinal', 'rabbi', 'imam', 'missionary', 'preacher', 'protestant reformer', 'prophet', 'mystic', 'monk', 'nun', 'friar', 'abbot', 'abbess', 'saint', 'apostle', 'apostles', 'evangelist', 'guru', 'lama', 'patriarch', 'yogi', 'spiritual leader', 'spiritual master', 'spiritual teacher', 'founder of islam', 'founder of buddhism', 'founder of christianity', 'founder of zoroastrianism', 'founder of sikhism', 'founder of jainism', 'founder of taoism', 'founder of babism', 'founder of manichaeism'], adjective: false },
   ruler: { label: 'ruler', category: 'History', words: ['king', 'queen', 'emperor', 'empress', 'monarch', 'ruler', 'sultan', 'caliph', 'shah', 'tsar', 'czar', 'tsarina', 'pharaoh', 'khan', 'shogun', 'regent', 'chieftain', 'king of', 'queen of', 'grand prince', 'grand duke', 'emir', 'supreme leader'] },
-  politician: { label: 'politician', category: 'History', words: ['politician', 'statesman', 'stateswoman', 'president', 'prime minister', 'chancellor', 'dictator', 'governor', 'senator', 'founding father', 'premier', 'chairman', 'first minister', 'party leader', 'mayor', 'first lady', 'secretary of state', 'head of state', 'foreign minister', 'minister of'] },
+  politician: {
+    label: 'politician',
+    category: 'History',
+    words: ['politician', 'statesman', 'stateswoman', 'president', 'prime minister', 'chancellor', 'dictator', 'governor', 'senator', 'founding father', 'premier', 'chairman', 'first minister', 'party leader', 'mayor', 'first lady', 'secretary of state', 'head of state', 'foreign minister', 'minister of',
+      // longer than "general", which would make Kofi Annan and Brezhnev generals
+      'secretary general', 'general secretary', 'first secretary', 'foreign secretary', 'secretary of the security council',
+      // the office alone, so the "United States" before it still gives the nationality
+      'secretary of the treasury', 'secretary of defense', 'secretary of war', 'secretary of the navy', 'secretary of the interior',
+      'secretary of commerce', 'secretary of labor', 'secretary of transportation', 'secretary of energy', 'secretary of housing',
+      'secretary of agriculture', 'secretary of education', 'secretary of health', 'secretary of homeland security']
+  },
   military: { label: 'military leader', category: 'History', words: ['general', 'admiral', 'military leader', 'military commander', 'commander', 'field marshal', 'soldier', 'military officer', 'officer', 'warlord', 'samurai'] },
   explorer: { label: 'explorer', category: 'History', words: ['explorer', 'navigator', 'conquistador', 'aviator', 'astronaut', 'cosmonaut', 'sailor', 'seafarer', 'privateer', 'pirate', 'buccaneer'] },
   activist: { label: 'activist or reformer', category: 'History', words: ['activist', 'abolitionist', 'suffragist', 'suffragette', 'civil rights leader', 'social reformer', 'feminist'] },
@@ -65,15 +75,35 @@ export const FIELDS = {
 export const NON_ACADEMIC = [
   'actor', 'actress', 'singer', 'rapper', 'footballer', 'association football', 'soccer', 'basketball', 'baseball',
   'american football', 'ice hockey', 'hockey', 'athlete', 'sprinter', 'tennis', 'boxer', 'wrestler', 'racing driver',
-  'cyclist', 'swimmer', 'golfer', 'model', 'television', 'youtuber', 'comedian', 'disc jockey', 'record producer',
-  'rock', 'pop', 'hip hop', 'drummer', 'bassist', 'guitarist', 'songwriter', 'singer songwriter', 'music producer',
-  'influencer', 'streamer', 'chess player', 'poker', 'jockey', 'figure skater', 'skier', 'gymnast', 'martial artist',
-  'bodybuilder', 'socialite', 'chef', 'cartoonist', 'comics', 'voice actor', 'presenter', 'broadcaster', 'journalist',
-  'businessman', 'businesswoman', 'business magnate', 'entrepreneur', 'investor', 'fashion designer', 'cricketer', 'rugby',
-  'musician', 'puppeteer', 'screenwriter', 'film producer', 'producer', 'illusionist', 'magician', 'stunt', 'video game',
-  'game designer', 'spokesperson', 'television host', 'talk show', 'radio', 'podcaster', 'dj', 'animator',
-  'industrialist', 'philanthropist', 'banker', 'financier', 'tycoon'
+  'cyclist', 'swimmer', 'golfer', 'fashion model', 'supermodel', 'television presenter', 'television personality',
+  'youtuber', 'comedian', 'disc jockey', 'record producer', 'rock musician', 'rock singer', 'rock guitarist',
+  'pop singer', 'pop musician', 'pop star', 'hip hop', 'drummer', 'bassist', 'guitarist', 'songwriter',
+  'singer songwriter', 'music producer', 'influencer', 'streamer', 'chess player', 'poker', 'jockey', 'figure skater',
+  'skier', 'gymnast', 'martial artist', 'bodybuilder', 'socialite', 'chef', 'cartoonist', 'comics', 'voice actor',
+  'presenter', 'broadcaster', 'journalist', 'businessman', 'businesswoman', 'business magnate', 'entrepreneur',
+  'investor', 'fashion designer', 'cricketer', 'rugby', 'musician', 'puppeteer', 'screenwriter', 'film producer',
+  'television producer', 'illusionist', 'magician', 'stunt', 'stuntman', 'video game', 'game designer', 'spokesperson',
+  'television host', 'talk show', 'radio presenter', 'radio host', 'podcaster', 'dj', 'animator', 'industrialist',
+  'philanthropist', 'banker', 'financier', 'tycoon', 'entertainer', 'mobster', 'serial killer', 'murderer', 'model',
+  'rock and roll', 'personality', 'social media', 'fitness instructor'
 ];
+
+/**
+ * Fame that, named first in a description, puts the academic words after it
+ * in doubt: "American actor and filmmaker" is Orson Welles and Jack Nicholson
+ * both. The build keeps such people only as the answer to academic questions
+ * (keepsEntertainer in tools/build-name-game.js).
+ */
+const FIRST_FAME_OUT = new Set([
+  'actor', 'actress', 'singer', 'rapper', 'footballer', 'association football', 'soccer', 'basketball', 'baseball',
+  'american football', 'ice hockey', 'hockey', 'athlete', 'sprinter', 'tennis', 'boxer', 'wrestler', 'racing driver',
+  'cyclist', 'swimmer', 'golfer', 'fashion model', 'supermodel', 'television presenter', 'television personality',
+  'youtuber', 'comedian', 'disc jockey', 'dj', 'songwriter', 'singer songwriter', 'guitarist', 'drummer', 'bassist',
+  'rock musician', 'rock singer', 'rock guitarist', 'pop singer', 'pop musician', 'pop star', 'influencer', 'streamer',
+  'cricketer', 'rugby', 'voice actor', 'martial artist', 'stuntman', 'entertainer', 'figure skater', 'skier', 'gymnast',
+  'bodybuilder', 'jockey', 'chess player', 'mobster', 'serial killer', 'murderer', 'record producer', 'music producer',
+  'television host', 'talk show', 'rock and roll'
+]);
 
 /**
  * Nationalities as quizbowl says them. `words` are matched in a description,
@@ -158,6 +188,7 @@ export const NATIONS = {
   // "Albanian" would fall back to an Ottoman citizenship
   al: { label: 'Albanian', words: ['albanian', 'albania'] },
   ba: { label: 'Bosnian', words: ['bosnian', 'bosnia'] },
+  yu: { label: 'Yugoslav', words: ['yugoslav', 'yugoslavia'] },
   by: { label: 'Belarusian', words: ['belarusian', 'belarus'] },
   md: { label: 'Moldovan', words: ['moldovan', 'moldova', 'moldavian'] },
   az: { label: 'Azerbaijani', words: ['azerbaijani', 'azerbaijan'] },
@@ -316,24 +347,28 @@ function matchAt (tokens, i, phrases) {
 
 /**
  * What a Wikidata description says about a person: nationalities in order,
- * their first two fields (with any field those imply), and whether it names
- * only non-academic work.
+ * their first two fields (with any field those imply), whether it names any
+ * non-academic work, and whether the first fame it names is entertainment or
+ * sport ("American actor and filmmaker"), which puts the rest in doubt.
  * @param {string} description
- * @returns {{ nations: string[], fields: string[], nonAcademic: boolean }}
+ * @returns {{ nations: string[], fields: string[], nonAcademic: boolean, entertainer: boolean }}
  */
 export function readDescription (description) {
   const tokens = plain(description).split(' ').filter(Boolean);
   const nations = [];
   const fields = [];
   let nonAcademic = false;
+  let first = null; // the first kind of fame named: 'field', 'out' (FIRST_FAME_OUT), or 'other'
   for (let i = 0; i < tokens.length; i++) {
+    const nation = matchAt(tokens, i, NATION_PHRASES);
     const field = matchAt(tokens, i, FIELD_PHRASES);
-    if (field) {
+    // the longer phrase wins: a "Saint Lucian poet" is no saint
+    if (field && !(nation && nation.tokens.length > field.tokens.length)) {
       if (!fields.includes(field.code) && fields.length < 2) { fields.push(field.code); }
+      first ??= 'field';
       i += field.tokens.length - 1;
       continue;
     }
-    const nation = matchAt(tokens, i, NATION_PHRASES);
     if (nation) {
       const last = nation.tokens[nation.tokens.length - 1];
       const next = tokens[i + nation.tokens.length];
@@ -350,6 +385,7 @@ export function readDescription (description) {
     const other = matchAt(tokens, i, NON_ACADEMIC_PHRASES);
     if (other) {
       nonAcademic = true;
+      first ??= FIRST_FAME_OUT.has(other.tokens.join(' ')) ? 'out' : 'other';
       i += other.tokens.length - 1;
     }
   }
@@ -357,7 +393,7 @@ export function readDescription (description) {
     const wider = FIELDS[code].also;
     if (wider && !fields.includes(wider)) { fields.push(wider); }
   }
-  return { nations, fields, nonAcademic };
+  return { nations, fields, nonAcademic, entertainer: first === 'out' };
 }
 
 /**
@@ -386,6 +422,10 @@ const PLACES = [
   [/new spain/, ['mx']],
   [/british raj|mughal/, ['in']],
   [/spanish netherlands|austrian netherlands|habsburg netherlands|burgundian netherlands|belgium|flanders|brabant|bishopric of liege|prince-bishopric of liege/, ['be']],
+  // other united kingdoms, before Britain's
+  [/united kingdom of israel/, ['il']],
+  [/united kingdom of the netherlands/, ['nl']],
+  [/united kingdom of portugal/, ['pt']],
   [/united kingdom|great britain|england|scotland|wales|british/, ['gb']],
   [/ireland|irish/, ['ie']],
   [/united states|thirteen colonies|confederate states/, ['us']],

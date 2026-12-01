@@ -596,8 +596,21 @@ team plays the same one.
   years run from age 20 (or halfway through a short life) to death, or to now
   for anyone born since 1900. Dates are Wikidata's best-ranked ones, or the
   description's when it agrees within three years (Wikidata converts older
-  dates to another calendar). Kepler's 1591-1600 makes him 16th century as
-  well as 17th. "Ancient" means done by 500, "Medieval" 500 to 1450.
+  dates to another calendar) or fills a year Wikidata lacks. Kepler's
+  1591-1600 makes him 16th century as well as 17th. "Ancient" means done by
+  500, "Medieval" 500 to 1450.
+- **Where dates disagree,** Wikidata's stand, and `fixes.js` holds the year
+  from the opening of the Wikipedia article. Either source can be wrong:
+  Wikidata has Jerome Kern born in 1855, and Siqueiros's description has him
+  born in 1908. Many descriptions give a reign ("Sultan of the Ottoman Empire
+  (1876–1909)"), so a ruler's or pope's description never fills a missing
+  birth year, and `yearsInDescription` skips "r.", "fl.", "tenure", and the
+  like. A birth after the death is no date (Wikidata has Heo Mok born in
+  2026).
+- **Someone with no years** fits Ancient or Medieval by the description's
+  words (`eraHint`): "ancient" or "BC", "biblical" or "Vedic", or the first
+  century it names ("2nd-century Roman philosopher"). Anyone else with no
+  years needs a `hint` in `fixes.js`, or fits no era.
 - **Nationalities** come from the Wikidata description, as quizbowl says them
   ("Flemish painter", "German-born theoretical physicist"), country names
   included ("King of France"). Only with none there do citizenship and
@@ -605,8 +618,11 @@ team plays the same one.
 - **Fields** are the description's first two (`readDescription` in
   `vocab.js`). A general word takes the specific fields Wikidata gives in its
   subject: Tolstoy the "author" is a novelist, Michelangelo the "artist" a
-  painter and sculptor. A "polymath" takes everything but politics, though
-  Wikidata calls Galileo a politician.
+  painter and sculptor (a recording artist or martial artist is no artist). A
+  "polymath" takes everything but politics, though Wikidata calls Galileo a
+  politician. At each word the longest phrase wins, of fields and
+  nationalities alike: "General Secretary" is a politician, not a general,
+  and a "Saint Lucian poet" is no saint.
 - **Movements** come from Wikidata's movement and from the description
   ("Italian Renaissance mathematician"), named by `MOVEMENTS` in `vocab.js`.
 
@@ -629,6 +645,18 @@ has their college and open questions counted, and is left out only with none
 of those either, unless they are in 100 or more Wikipedias. The first run takes about half an hour; `.name-game-cache/` keeps
 every answer, so a rerun takes seconds, and `--refresh-wikidata` asks Wikidata
 again while keeping the counts.
+
+Someone a description calls an actor, singer, or athlete first
+(`FIRST_FAME_OUT`: "American actor and filmmaker") stays in only as the
+answer to three or more academic questions of any level (`keepsEntertainer`),
+since questions name stars as clues ("this film starring Jack Nicholson").
+That keeps Orson Welles (46 answers), Charlie Chaplin, Dario Fo, and Eva
+Perón, and leaves out most actors. A performer born before 1880 stays anyway
+(David Garrick, Barbara Strozzi, Fernando Sor): that is theater and music
+history. The answer is counted by the whole name with its "Jr.", so Frank
+Sinatra Jr. doesn't get his father's. The count catches namesakes ("Scott
+Walker" is mostly the governor), so `fixes.js` drops some and `keep`s a few
+just under the line (Greta Gerwig, Raj Kapoor).
 
 Questions are counted by one name (`key`, `assignKeys` in the build), as a
 whole word, ignoring case and accents: the English name's last word
@@ -654,11 +682,18 @@ at all, so they stay in only if famous enough (`FAMOUS`). Counting by one name
 misses adjective forms ("Copernican") and catches things named for people
 ("Fallopian tubes", "degrees Celsius"), so counts are approximate: the tiers
 are wide on purpose. Someone quizbowl calls by another name gets a `key` in `fixes.js`
-("Dante", not "Alighieri"), which needs a rebuild. Every other fix in
-`fixes.js` (nationalities, fields, movements, dates, "ancient" for someone
-with none, other names, or leaving someone out) is laid over the list as the
-page loads, so it needs none. The end screen links each person to Wikipedia
-and to their questions on qbreader.org.
+("Dante", not "Alighieri"), which needs a rebuild, as does a `keep`. Every
+other fix in `fixes.js` (nationalities, fields, movements, dates, "ancient"
+for someone with none, other names, or leaving someone out) is laid over the
+list as the page loads, so it needs none. A `drop` is read by the build too,
+so a dropped name takes no one else's count after the next rebuild. The end
+screen links each person to Wikipedia and to their questions on qbreader.org.
+
+**Checking the list.** The 2026-11-30 check compared every person with their
+English Wikipedia categories (from DBpedia) and settled each disagreement
+with the article's opening: about 300 fixes, most of them dates, fields from
+a description's wording ("inventor of set theory", "gardener of King Louis
+XIV"), and nationalities from a place ("against the Italian occupation").
 
 ### Anki leaderboard
 
