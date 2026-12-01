@@ -433,7 +433,8 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
         <button type="button" class="btn btn-light btn-sm" id="earlier" aria-label="Earlier">&lsaquo;</button>
         <span class="label" id="periodLabel"></span>
         <button type="button" class="btn btn-light btn-sm" id="later" aria-label="Later">&rsaquo;</button>
-        <span class="ms-auto muted" id="viewerNote"></span>
+        <span class="ms-auto muted"><span id="viewerNote"></span>
+          <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="signOut" hidden>Sign out</button></span>
       </div>
       <div class="table-wrap"><table class="board" id="board"></table></div>
       <p class="muted mt-3 mb-0">Days run from Anki's daily rollover (4 AM unless changed). Streak counts days in a row with at least one card, through today or yesterday. A count updates when that player's Anki next sends; cards studied on a phone arrive once their computer's Anki syncs.</p>
@@ -572,6 +573,7 @@ function drawBoard (d) {
   $('prizes').hidden = !d.prizes;
   $('prizes').innerHTML = d.prizes ? '<b>PRIZES</b>' + esc(d.prizes) : '';
   $('viewerNote').textContent = d.viewer.name ? 'Signed in as ' + d.viewer.name : '';
+  $('signOut').hidden = !d.viewer.name;
   if (!d.players.length) {
     $('board').innerHTML = '<tbody><tr><td class="muted">Nobody is on the leaderboard yet.' + (d.viewer.manage ? ' Add players below.' : '') + '</td></tr></tbody>';
     return;
@@ -676,6 +678,15 @@ document.querySelectorAll('[data-period]').forEach(b => b.addEventListener('clic
 $('earlier').addEventListener('click', () => { STATE.back++; load(); });
 $('later').addEventListener('click', () => { if (STATE.back > 0) { STATE.back--; load(); } });
 $('signinForm').addEventListener('submit', e => { e.preventDefault(); signIn($('codeInput').value); });
+
+// signs out of the player's code only: a stats or reader sign-in still sees the board
+$('signOut').addEventListener('click', async () => {
+  try {
+    await api('/kshsaa-anki/signout', {});
+  } catch (e) {}
+  $('codeInput').value = '';
+  load();
+});
 
 $('addForm').addEventListener('submit', async e => {
   e.preventDefault();
