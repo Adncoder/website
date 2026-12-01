@@ -13,7 +13,7 @@ import {
 } from '../client/kshsaa-names/game.js';
 import { PEOPLE } from '../client/kshsaa-names/people.js';
 import { CATEGORIES, FIELDS, MOVEMENTS, NATIONS, movementsOf, nationsOfPlace, readDescription } from '../client/kshsaa-names/vocab.js';
-import { assignKeys, checkKeys, classify, yearsInDescription } from '../tools/build-name-game.js';
+import { assignKeys, checkKeys, classify, eraHint, keepsEntertainer, yearsInDescription } from '../tools/build-name-game.js';
 
 // [number, name, description, born, died, nations, loose, fields, movements, questions, forms, wiki, hint, key]
 const ROWS = [
@@ -37,12 +37,12 @@ const person = name => people[byName(name)];
 
 test('a description gives nationalities and the first two fields', () => {
   const read = text => readDescription(text);
-  assert.deepEqual(read('German mathematician and astronomer'), { nations: ['de'], fields: ['mathematician', 'astronomer'], nonAcademic: false });
+  assert.deepEqual(read('German mathematician and astronomer'), { nations: ['de'], fields: ['mathematician', 'astronomer'], nonAcademic: false, entertainer: false });
   assert.deepEqual(read('Flemish painter (1577–1640)').nations, ['be']);
-  assert.deepEqual(read('German-born theoretical physicist'), { nations: ['de'], fields: ['physicist'], nonAcademic: false });
+  assert.deepEqual(read('German-born theoretical physicist'), { nations: ['de'], fields: ['physicist'], nonAcademic: false, entertainer: false });
   assert.deepEqual(read('Polish-French physicist and chemist').nations, ['pl', 'fr']);
   assert.deepEqual(read('Russian writer of Ukrainian origin').nations, ['ru', 'ua']);
-  assert.deepEqual(read('Scottish economist and philosopher'), { nations: ['gb', 'sct'], fields: ['economist', 'philosopher'], nonAcademic: false });
+  assert.deepEqual(read('Scottish economist and philosopher'), { nations: ['gb', 'sct'], fields: ['economist', 'philosopher'], nonAcademic: false, entertainer: false });
   assert.deepEqual(read('German writer, artist, natural scientist and politician').fields, ['writer', 'scientist']);
   assert.deepEqual(read('German physician and botanist').fields, ['physician', 'botanist', 'biologist']);
   assert.deepEqual(read('Spanish film director').fields, ['filmmaker']);
@@ -53,24 +53,28 @@ test('words that only look like nationalities are skipped', () => {
   assert.deepEqual(readDescription('French-language Belgian writer').nations, ['be']);
   assert.deepEqual(readDescription('ancient Roman poet').nations, ['rome']);
   assert.deepEqual(readDescription('American Indian leader').nations, ['us']);
-  assert.deepEqual(readDescription('king of Franks, regarded as the first Holy Roman Emperor'), { nations: [], fields: ['ruler'], nonAcademic: false });
+  assert.deepEqual(readDescription('king of Franks, regarded as the first Holy Roman Emperor'), { nations: [], fields: ['ruler'], nonAcademic: false, entertainer: false });
   assert.deepEqual(readDescription('first Roman emperor').nations, ['rome']);
   assert.deepEqual(readDescription('leader of the U.S.S.R.').nations, ['ru']);
   assert.deepEqual(readDescription('Puritan minister in New England').nations, ['us']);
 });
 
 test('country names count, as in "King of France" and "president of the United States"', () => {
-  assert.deepEqual(readDescription('King of France and Navarre from 1643 to 1715'), { nations: ['fr'], fields: ['ruler'], nonAcademic: false });
-  assert.deepEqual(readDescription('president of the United States from 1861 to 1865'), { nations: ['us'], fields: ['politician'], nonAcademic: false });
+  assert.deepEqual(readDescription('King of France and Navarre from 1643 to 1715'), { nations: ['fr'], fields: ['ruler'], nonAcademic: false, entertainer: false });
+  assert.deepEqual(readDescription('president of the United States from 1861 to 1865'), { nations: ['us'], fields: ['politician'], nonAcademic: false, entertainer: false });
   assert.deepEqual(readDescription('1st chairman of the Chinese Communist Party').fields, ['politician']);
   assert.deepEqual(readDescription('Soviet and Russian cosmonaut').fields, ['explorer']);
 });
 
 test('non-academic fame is noticed, but an academic field still counts', () => {
-  assert.deepEqual(readDescription('American singer-songwriter'), { nations: ['us'], fields: [], nonAcademic: true });
+  assert.deepEqual(readDescription('American singer-songwriter'), { nations: ['us'], fields: [], nonAcademic: true, entertainer: true });
   assert.deepEqual(readDescription('English footballer').fields, []);
   const robeson = readDescription('American singer and civil rights activist');
   assert.deepEqual(robeson.fields, ['activist']);
+  assert.ok(readDescription('American actor and filmmaker').entertainer, 'an actor first, whatever follows');
+  assert.ok(!readDescription('American visual artist and leader of the pop art movement').entertainer, 'pop art is art');
+  assert.deepEqual(readDescription('American radio astronomer'), { nations: ['us'], fields: ['astronomer'], nonAcademic: false, entertainer: false });
+  assert.ok(!readDescription('American film and television director').nonAcademic);
 });
 
 test('places and historical states give nationalities', () => {
@@ -245,10 +249,60 @@ test("build: a description's years beat Wikidata's converted calendar", () => {
   assert.deepEqual(yearsInDescription('Greek philosopher (c. 495 – c. 430 BC)'), { born: -495, died: -430 });
   assert.equal(yearsInDescription('American poet (born 1946)'), null);
   assert.equal(yearsInDescription('King of Assyria (8th century BCE – 669 BCE)'), null, '"8th" is no year');
+  assert.deepEqual(yearsInDescription('Emperor of the Carolingian Empire (839-888) (r. 881-887)'), { born: 839, died: 888 }, 'not the reign');
+  assert.equal(yearsInDescription('Pope and bishop of Rome (tenure 296-304)'), null);
   assert.equal(yearsInDescription('Jewish preacher (4 BC – AD 30)'), null);
   const tut = classify('Q12154', { links: 150, groups: ['pharaoh'] },
     raw('Tutankhamun', '14th century BCE (18th dynasty) Egyptian pharaoh', { born: -1323, died: -1342 }));
   assert.deepEqual([tut.born, tut.died, tut.hint], [-1342, -1323, 'ancient']);
+});
+
+test('build: where the description and Wikidata disagree, Wikidata stands', () => {
+  const sultan = classify('Q134817', { links: 90, groups: ['monarch'] },
+    raw('Abdul Hamid II', 'Sultan of the Ottoman Empire (1876–1909)', { born: 1842, died: 1918 }));
+  assert.deepEqual([sultan.born, sultan.died], [1842, 1918], 'the description gives his reign');
+  const siqueiros = classify('Q315647', { links: 60, groups: ['painter'] },
+    raw('David Alfaro Siqueiros', 'Mexican painter and muralist (1908–1974)', { born: 1896, died: 1974 }));
+  assert.equal(siqueiros.born, 1896, 'his description is wrong');
+  const kern = classify('Q313270', { links: 60, groups: ['composer'] },
+    raw('Jerome Kern', 'American composer of musical theater and popular music (1885–1945)', { born: 1855, died: 1945 }));
+  assert.equal(kern.born, 1855, 'Wikidata is wrong here, so fixes.js has it');
+  assert.equal(decode(PEOPLE, FIXES).find(p => p.id === 'Q313270').born, 1885);
+  // a missing year is filled from a lifespan, never from a reign
+  const sappho = classify('Q17892', { links: 150, groups: ['poet'] }, raw('Sappho', 'ancient Greek poet from Lesbos (c. 630-c. 570 BC)', { died: -569 }));
+  assert.deepEqual([sappho.born, sappho.died], [-630, -570]);
+  const dmitriy = classify('Q209535', { links: 60, groups: ['monarch'] }, raw('False Dmitriy I', 'Tsar of Russia (1605–1606)', { died: 1606 }));
+  assert.deepEqual([dmitriy.born, dmitriy.died], [null, 1606]);
+  const heo = classify('Q379655', { links: 20, groups: ['politician', 'poet'] },
+    raw('Heo Mok', 'Korean politician, poet and scholar (1595-1682)', { born: 2026, died: 1682 }));
+  assert.deepEqual([heo.born, heo.died], [1595, 1682], 'a birth after the death is no date');
+});
+
+test('build: someone with no years is placed by the words of the description', () => {
+  assert.equal(eraHint('ancient Greek poet'), 'ancient');
+  assert.equal(eraHint('biblical prophet associated with the Book of Haggai'), 'ancient');
+  assert.equal(eraHint('Vedic sage'), 'ancient');
+  assert.equal(eraHint('2nd-century Greek philosopher'), 'ancient');
+  assert.equal(eraHint('4th/5th century Indian Buddhist monk'), 'ancient');
+  assert.equal(eraHint('6th-century Greek traveller and merchant'), 'medieval');
+  assert.equal(eraHint('legendary British leader of the late 5th and early 6th centuries'), 'medieval');
+  assert.equal(eraHint('19th-century American painter'), '');
+  assert.equal(eraHint('American biblical scholar', false), '', 'someone with years needs no hint');
+});
+
+test('build: an actor first stays only as the answer to academic questions', () => {
+  const welles = classify('Q24829', { links: 120, groups: ['film director'] }, raw('Orson Welles', 'American actor and filmmaker (1915–1985)', { born: 1915, died: 1985 }));
+  assert.ok(welles.entertainer);
+  assert.deepEqual(welles.fields, ['filmmaker']);
+  assert.ok(keepsEntertainer(welles, 46));
+  assert.ok(!keepsEntertainer(welles, 2), 'two answers are too few');
+  const garrick = classify('Q222390', { links: 60, groups: ['playwright'] },
+    raw('David Garrick', 'British actor, playwright, theatre manager and producer (1717–1779)', { born: 1717, died: 1779 }));
+  assert.ok(keepsEntertainer(garrick, 0), 'a performer from before film and records');
+  const gerwig = classify('Q271967', { links: 80, groups: ['film director'] }, raw('Greta Gerwig', 'American actress and filmmaker (born 1983)', { born: 1983 }));
+  assert.ok(keepsEntertainer(gerwig, 2), 'kept by fixes.js');
+  const wyler = classify('Q51495', { links: 72, groups: ['film director'] }, raw('William Wyler', 'Swiss-German-American director and producer (1902–1981)'));
+  assert.ok(!wyler.entertainer && keepsEntertainer(wyler, 0), 'a director first is no actor');
 });
 
 test('build: which name questions are counted by', () => {
@@ -341,7 +395,10 @@ test('people.js: every row is whole and uses known words', () => {
     assert.ok(Number.isInteger(p.questions) && p.questions >= 0, `${p.name}: questions`);
     if (p.born !== null && p.died !== null) { assert.ok(p.born <= p.died, `${p.name}: born after dying`); }
   }
-  for (const id of Object.keys(FIXES)) { assert.ok(ids.has(Number(id.slice(1))), `fixes.js names ${id}, who isn't in people.js`); }
+  // the build leaves out whoever fixes.js drops
+  for (const [id, fix] of Object.entries(FIXES)) {
+    if (!fix.drop) { assert.ok(ids.has(Number(id.slice(1))), `fixes.js names ${id}, who isn't in people.js`); }
+  }
 });
 
 test('people.js: people we know come out right', () => {

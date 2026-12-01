@@ -33,6 +33,8 @@ const HARDER = '6,7,8,9,10';
 const ACADEMIC = 'Literature,History,Science,Fine Arts,Religion,Mythology,Philosophy,Social Science,Current Events,Geography,Other Academic';
 /** Wikipedia languages that keep someone in with no high school questions. */
 const FAMOUS = 100;
+// academic questions an actor, singer, or athlete must be the answer to (keepsEntertainer)
+const ASKED = 3;
 const BATCH = 150;
 const WORKERS = 6;
 const PAUSE = 150; // ms between one worker's qbreader requests: well under its 20 a second
@@ -233,19 +235,45 @@ async function details (ids, known) {
 }
 
 /**
- * The years in a description's parentheses, "(1571–1630)" or "(c. 495 – c. 430 BC)",
- * which people wrote in the calendar of the day where Wikidata's dates are converted.
+ * The lifespan in a description's parentheses, "(1571–1630)" or "(c. 495 –
+ * c. 430 BC)", the last one first, skipping a reign or years active:
+ * "(839-888) (r. 881-887)". People wrote these in the calendar of the day,
+ * where Wikidata's own dates are converted.
  */
 export function yearsInDescription (description) {
-  const inside = description.match(/\(([^()]*\d{3}[^()]*)\)\s*$/)?.[1];
-  const bc = /\bBCE?\b/.test(inside ?? '');
-  // "(4 BC – AD 30)" mixes the two: leave that to Wikidata's dates
-  if (!inside || (bc && /\bAD\b|\bCE\b/.test(inside))) { return null; }
-  // whole numbers only, so "8th century" is no year
-  const years = [...inside.matchAll(/\b\d{1,4}\b/g)].map(match => Number(match[0]));
-  if (years.length !== 2) { return null; }
-  const sign = bc ? -1 : 1;
-  return { born: sign * years[0], died: sign * years[1] };
+  const groups = [...description.matchAll(/\(([^()]*)\)/g)].map(match => match[1]).reverse();
+  for (const inside of groups) {
+    if (!/\d{3}/.test(inside) || /\b(r|reigned|ruled|reign|fl|floruit|active|pontificate|papacy|tenure|term|office|regency)\b/i.test(inside)) { continue; }
+    const bc = /\bBCE?\b/.test(inside);
+    // "(4 BC – AD 30)" mixes the two: leave that to Wikidata's dates
+    if (bc && /\bAD\b|\bCE\b/.test(inside)) { return null; }
+    // whole numbers only, so "8th century" is no year
+    const years = [...inside.matchAll(/\b\d{1,4}\b/g)].map(match => Number(match[0]));
+    if (years.length !== 2) { return null; }
+    const sign = bc ? -1 : 1;
+    return { born: sign * years[0], died: sign * years[1] };
+  }
+  return null;
+}
+
+/**
+ * "ancient" or "medieval" when a description says so, which places someone
+ * with no years: in those words ("ancient Greek poet", "BC"), or, for someone
+ * with no years, as "biblical prophet" or "Vedic sage" (ancient) or by the
+ * first century it names ("2nd-century Roman philosopher" is ancient,
+ * "6th-century Greek traveller" medieval). A biblical scholar has years.
+ * @param {string} description
+ * @param {boolean} [undated] - no birth or death year
+ */
+export function eraHint (description, undated = true) {
+  const text = plain(description);
+  if (/\b(ancient|bce?)\b/.test(text)) { return 'ancient'; }
+  if (/\bmedieval\b/.test(text)) { return 'medieval'; }
+  if (!undated) { return ''; }
+  if (/\b(biblical|vedic)\b/.test(text)) { return 'ancient'; }
+  const century = description.match(/\b(\d{1,2})(?:st|nd|rd|th)[\s-]centur/i);
+  if (!century) { return ''; }
+  return Number(century[1]) <= 5 ? 'ancient' : Number(century[1]) <= 14 ? 'medieval' : '';
 }
 
 function close (a, b) {
@@ -299,7 +327,8 @@ export function classify (id, candidate, raw) {
   for (const code of read.fields) {
     if (FIELDS[code].adjective === false) { widen(field => field.category === FIELDS[code].category); }
   }
-  if (/\bartist\b/.test(text)) { widen(field => field.category === 'Fine Arts'); }
+  // a recording artist or a martial artist is no artist in this sense
+  if (/\bartist\b/.test(text.replace(/\b(recording|martial) artists?\b/g, ''))) { widen(field => field.category === 'Fine Arts'); }
   // a polymath is no politician for quizbowl, though Wikidata calls Galileo one
   if (/\bpolymath\b/.test(text)) { widen(field => field.category !== 'History'); }
   if (!fields.length) {
@@ -320,8 +349,18 @@ export function classify (id, candidate, raw) {
   const nations = read.nations.length ? read.nations : (citizen.length ? citizen : born);
   const loose = [...new Set([...nations, ...citizen, ...born])];
 
+  // The description's years win only when they agree with Wikidata's, or fill
+  // a year it lacks. Where the two disagree, either can be wrong (Jerome Kern's
+  // description has his birth right, Siqueiros's has it wrong), and many
+  // descriptions give a reign ("King of Denmark (1912–1947)"), so Wikidata
+  // stands and fixes.js holds what Wikipedia settles. A ruler's or pope's
+  // years never fill a missing birth: "Tsar of Russia (1605–1606)" ends with
+  // his death but starts with his reign. A birth after the death (AD) is no
+  // date at all: Wikidata has Heo Mok born in 2026, dying in 1682.
+  const wikidata = { born: raw.born !== null && raw.died > 0 && raw.born > raw.died ? null : raw.born, died: raw.died };
   const said = yearsInDescription(raw.description);
-  const years = said && close(said.born, raw.born) && close(said.died, raw.died) ? { ...said } : { born: raw.born, died: raw.died };
+  const office = wikidata.born === null && fields.some(code => code === 'ruler' || code === 'pope');
+  const years = said && !office && close(said.born, wikidata.born) && close(said.died, wikidata.died) ? { ...said } : wikidata;
   if (years.born !== null && years.died !== null && years.born > years.died) {
     // BC dates that came in reversed (Tutankhamun) swap; any others mean nothing
     if (years.died <= 0) {
@@ -330,7 +369,7 @@ export function classify (id, candidate, raw) {
       years.born = years.died = null;
     }
   }
-  const hint = /\b(ancient|bce?)\b/.test(text) ? 'ancient' : /\bmedieval\b/.test(text) ? 'medieval' : '';
+  const hint = eraHint(raw.description, years.born === null && years.died === null);
 
   return {
     id,
@@ -346,8 +385,28 @@ export function classify (id, candidate, raw) {
     wiki: raw.wiki,
     hint,
     links: candidate.links,
-    family: raw.family.map(stripParticles)
+    family: raw.family.map(stripParticles),
+    entertainer: read.entertainer
   };
+}
+
+/** Born before film and records: a performer then is theater or music history (David Garrick, Barbara Strozzi). */
+const BEFORE_RECORDS = 1880;
+
+/**
+ * Whether someone a description calls an actor, singer, or athlete first
+ * stays in. Questions name stars as clues ("this film starring Jack
+ * Nicholson"), so being named makes no field theirs: they stay only as the
+ * answer to ASKED or more academic questions (Orson Welles, Dario Fo), or as
+ * a performer from before film and records.
+ * A `keep` in fixes.js keeps someone anyway.
+ * @param {object} person - from classify()
+ * @param {number} answers - academic questions, any level, with their whole name in the answer
+ */
+export function keepsEntertainer (person, answers) {
+  if (!person.entertainer || FIXES[person.id]?.keep) { return true; }
+  const old = person.born !== null ? person.born < BEFORE_RECORDS : Boolean(person.hint) || (person.died !== null && person.died < BEFORE_RECORDS);
+  return old || answers >= ASKED;
 }
 
 const ROMAN = /^[ivxlc]+$/;
@@ -450,6 +509,11 @@ function wholeName (person) {
   return clean(person.name.replace(/\s*\(.*\)$/, '').replace(/,?\s+(jr|sr)\.?$/i, ''));
 }
 
+/** The name as an answer line gives it, keeping a "Jr.": Frank Sinatra Jr.'s father is asked about, he isn't. */
+function answerName (person) {
+  return clean(person.name.replace(/\s*\(.*\)$/, ''));
+}
+
 /**
  * The last check on one-word keys: a real surname's questions name the whole
  * person often (Gibbs 6%, Mozart 30%), while a word that is mostly something
@@ -473,11 +537,20 @@ export async function checkKeys (people, counts) {
   }
 }
 
+/** How a key's prefix changes what countAll asks: none counts high school questions. */
+const COUNT_KINDS = {
+  'lower:': { caseSensitive: 'true' },
+  'hard:': { difficulties: HARDER },
+  'answer:': { searchType: 'answer', difficulties: `${HIGH_SCHOOL},${HARDER}` }
+};
+
 /**
  * High school questions (tossups and bonuses) whose answer or text has the key
  * as a whole word, ignoring case and accents. A key starting "lower:" counts
- * the rest in lowercase only, which tells a word from a name, and one starting
- * "hard:" counts college and open questions (difficulty 6-10) instead.
+ * the rest in lowercase only, which tells a word from a name, one starting
+ * "hard:" counts college and open questions (difficulty 6-10) instead, and
+ * one starting "answer:" counts questions of every level with it in the
+ * answer.
  */
 async function countAll (keys, counts) {
   const todo = [...new Set(keys)].filter(key => counts[key] === undefined);
@@ -486,17 +559,17 @@ async function countAll (keys, counts) {
   async function worker () {
     while (todo.length) {
       const key = todo.pop();
-      const lower = key.startsWith('lower:');
-      const harder = key.startsWith('hard:');
+      const prefix = Object.keys(COUNT_KINDS).find(kind => key.startsWith(kind));
       const params = new URLSearchParams({
-        queryString: key.slice(lower ? 6 : harder ? 5 : 0),
-        caseSensitive: String(lower),
+        queryString: key.slice(prefix?.length ?? 0),
+        caseSensitive: 'false',
         exactPhrase: 'true',
         searchType: 'all',
         questionType: 'all',
-        difficulties: harder ? HARDER : HIGH_SCHOOL,
+        difficulties: HIGH_SCHOOL,
         categories: ACADEMIC,
-        maxReturnLength: '1'
+        maxReturnLength: '1',
+        ...COUNT_KINDS[prefix]
       });
       for (let attempt = 1; ; attempt++) {
         try {
@@ -595,7 +668,13 @@ async function main () {
   await countAll(unasked.map(person => `hard:${person.key}`), counts);
   for (const person of unasked) { person.deep = counts[`hard:${person.key}`]; }
 
-  const kept = await writePeople(people);
+  console.log('Which actors, singers, and athletes academic questions ask about (qbreader.org)');
+  const entertainers = people.filter(person => person.entertainer);
+  await countAll(entertainers.map(person => `answer:${answerName(person)}`), counts);
+  const stars = new Set(entertainers.filter(person => !keepsEntertainer(person, counts[`answer:${answerName(person)}`])));
+  console.log(`  ${entertainers.length - stars.size} of ${entertainers.length} kept`);
+
+  const kept = await writePeople(people.filter(person => !stars.has(person)));
   console.log(`${kept} kept: in a high school, college, or open question, or in ${FAMOUS}+ Wikipedias`);
   console.log(`Wrote ${OUT.pathname}`);
 }
@@ -621,7 +700,9 @@ async function englishWords (people, counts) {
 
 /** Everyone the build keeps from what Wikidata said, each with the name to count by. */
 export function classifyAll (found, known) {
-  const people = Object.keys(found).map(id => classify(id, found[id], known[id])).filter(Boolean);
+  // a `drop` in fixes.js leaves someone out here too, so their name takes no
+  // one else's count (the page drops them either way)
+  const people = Object.keys(found).filter(id => !FIXES[id]?.drop).map(id => classify(id, found[id], known[id])).filter(Boolean);
   assignKeys(people);
   return people;
 }
