@@ -1,4 +1,4 @@
-// The Anki leaderboard: periods, what an add-on may send, the board, the
+// The Anki leaderboard: periods, a month's minimum days, what an add-on may send, the board, the
 // Season Belt, codes, and the zip the add-on downloads as.
 // Run with: npm test
 
@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { inflateRawSync } from 'zlib';
 
 import {
-  SYNC_DAYS_BACK, addDays, buildBoard, cleanSync, codeHash, isDayKey, newCode, normalizeCode, periodRange, saveSeason, schoolYears, seasonAt,
-  seasonBelt, standingOf, syncChanges, syncServers
+  SYNC_DAYS_BACK, addDays, buildBoard, cleanMinDays, cleanSync, codeHash, isDayKey, minDaysFor, newCode, normalizeCode, periodRange, saveSeason,
+  schoolYears, seasonAt, seasonBelt, standingOf, syncChanges, syncServers
 } from '../server/kshsaa/anki-board.js';
 import { crc32, zipFiles } from '../server/kshsaa/zip.js';
 
@@ -24,6 +24,19 @@ test('a week runs Monday through Sunday, and a month is a calendar month', () =>
   assert.deepEqual(periodRange('month', 11, TODAY).from, '2025-12-01');
   assert.equal(periodRange('month', 0, '2028-02-10').to, '2028-02-29', 'leap year');
   assert.equal(periodRange('week', 0, '2027-01-01').from, '2026-12-28', 'a week across New Year');
+});
+
+test('a month needs 20 days, December 10, until the coach saves others', () => {
+  assert.equal(minDaysFor(null, '2026-12-01'), 10);
+  assert.equal(minDaysFor(undefined, '2027-01-01'), 20);
+  assert.equal(minDaysFor({ month: 15, december: 12 }, '2027-02-01'), 15);
+  assert.equal(minDaysFor({ month: 15, december: 12 }, '2027-12-01'), 12, 'every December');
+  assert.equal(minDaysFor({ month: 15 }, '2026-12-01'), 10, 'a number never saved keeps its default');
+  assert.deepEqual(cleanMinDays({ month: '15', december: 10 }), { month: 15, december: 10 });
+  for (const bad of [0, 32, 2.5, '', ' ', 'ten', null, true]) {
+    assert.throws(() => cleanMinDays({ month: bad, december: 10 }), /whole numbers from 1 to 31/, String(bad));
+  }
+  assert.throws(() => cleanMinDays({ month: 20 }), /1 to 31/, 'both numbers');
 });
 
 test('a season is the dates the coach sets: the latest that has started, or the first to come', () => {

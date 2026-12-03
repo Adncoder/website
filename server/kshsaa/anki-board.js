@@ -61,6 +61,40 @@ export function periodRange (period, back, today) {
   };
 }
 
+/**
+ * The days a player has to study in a month for its prize, until the coach
+ * saves others under Manage: one number for December, one for the rest.
+ */
+export const MIN_DAYS = { month: 20, december: 10 };
+
+/**
+ * A month's minimum days.
+ * @param {?{month?: number, december?: number}} saved - minDays in kshsaa_settings
+ * @param {string} from - the month's first day, YYYY-MM-DD
+ * @returns {number}
+ */
+export function minDaysFor (saved, from) {
+  const key = from.slice(5, 7) === '12' ? 'december' : 'month';
+  return saved?.[key] ?? MIN_DAYS[key];
+}
+
+/**
+ * The minimum days the coach saves, checked: whole numbers from 1 to 31.
+ * Throws with a message for the coach.
+ * @param {*} body - { month, december }
+ * @returns {{month: number, december: number}}
+ */
+export function cleanMinDays (body) {
+  const out = {};
+  for (const key of Object.keys(MIN_DAYS)) {
+    const v = body?.[key];
+    const n = typeof v === 'number' || typeof v === 'string' ? Number(v) : NaN;
+    if (!Number.isInteger(n) || n < 1 || n > 31) throw new Error('days have to be whole numbers from 1 to 31');
+    out[key] = n;
+  }
+  return out;
+}
+
 /** The school year a day falls in, as 2026–27; it starts in August. */
 export function schoolYears (key) {
   const t = toDate(key);
