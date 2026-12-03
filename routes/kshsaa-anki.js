@@ -16,7 +16,8 @@
 // Collections: kshsaa_anki_players { name, nameKey, codeHash, createdAt,
 // lastSyncAt, anki, addon, sitsOut }, kshsaa_anki_days { _id: player id + '|'
 // + day, player, day, reviews, cards, newCards, seconds, updatedAt }, and
-// kshsaa_settings { _id: 'anki', prizes, seasons: [{ from, to }] }.
+// kshsaa_settings { _id: 'anki', prizes, seasons: [{ from, to }], minDays:
+// { month, december } }.
 
 import { Router } from 'express';
 import { readFileSync, readdirSync } from 'fs';
@@ -24,8 +25,8 @@ import { ObjectId } from 'mongodb';
 import { qbreader } from '../database/databases.js';
 import { requireAuth, roleOf } from './kshsaa-stats.js';
 import {
-  addDays, buildBoard, cleanSync, codeHash, newCode, normalizeCode, periodRange, saveSeason, seasonAt, seasonBelt, standingOf, syncChanges,
-  syncServers, todayKey
+  MIN_DAYS, addDays, buildBoard, cleanMinDays, cleanSync, codeHash, minDaysFor, newCode, normalizeCode, periodRange, saveSeason, seasonAt,
+  seasonBelt, standingOf, syncChanges, syncServers, todayKey
 } from '../server/kshsaa/anki-board.js';
 import { KSHSAA_HEAD, kshsaaNav } from '../server/kshsaa/nav.js';
 import { zipFiles } from '../server/kshsaa/zip.js';
@@ -236,13 +237,14 @@ router.post('/signout', (req, res) => {
 router.get('/data', async (req, res) => {
   const viewer = await viewerOf(req);
   if (!viewer.player && !viewer.role) return res.status(401).json({ error: 'not signed in' });
-  const asked = ['month', 'season'].includes(req.query.period) ? req.query.period : 'week';
+  // the board opens on the month: the prizes are monthly
+  const asked = ['week', 'season'].includes(req.query.period) ? req.query.period : 'month';
   const back = Math.min(52, Math.max(0, parseInt(req.query.back, 10) || 0));
   const today = todayKey();
   const saved = await settings.findOne({ _id: 'anki' });
   // the season on screen, or the current one beside a week or a month
   const season = seasonAt(saved?.seasons, asked === 'season' ? back : 0, today);
-  const period = asked === 'season' && !season ? 'week' : asked;
+  const period = asked === 'season' && !season ? 'month' : asked;
   const range = period === 'season' ? season : periodRange(period, back, today);
   const { list, stored } = await loadFor([range, season].filter(Boolean), today);
   const rows = buildBoard(list, stored, range, today);
@@ -258,6 +260,8 @@ router.get('/data', async (req, res) => {
     label: range.label,
     earlier: period === 'season' ? season.earlier : back < 52,
     prizes: saved?.prizes || '',
+    // a month's board marks who has studied its minimum days
+    minDays: period === 'month' ? minDaysFor(saved?.minDays, range.from) : null,
     viewer: { name: viewer.player?.name || null, manage: viewer.role === 'stats' },
     belt: season ? beltView(belt, season, list, me, today) : null,
     players: rows.map(r => ({
@@ -281,9 +285,10 @@ router.get('/data', async (req, res) => {
 // ---------- managing it: stats password ----------
 
 router.get('/players', requireAuth, async (req, res) => {
-  const [list, names] = await Promise.all([
+  const [list, names, saved] = await Promise.all([
     players.find({}, { projection: { codeHash: 0 } }).toArray(),
-    roster.find({ coach: { $ne: true } }, { projection: { name: 1 } }).toArray()
+    roster.find({ coach: { $ne: true } }, { projection: { name: 1 } }).toArray(),
+    settings.findOne({ _id: 'anki' })
   ]);
   res.set('Cache-Control', 'no-store');
   res.json({
@@ -297,7 +302,8 @@ router.get('/players', requireAuth, async (req, res) => {
       sitsOut: Boolean(p.sitsOut)
     })),
     addon: ADDON_VERSION,
-    seasons: [...await seasonsSaved()].sort((a, b) => a.from.localeCompare(b.from)),
+    seasons: [...(saved?.seasons || [])].sort((a, b) => a.from.localeCompare(b.from)),
+    minDays: { ...MIN_DAYS, ...saved?.minDays },
     today: todayKey(),
     roster: names.map(r => r.name).sort()
   });
@@ -348,6 +354,17 @@ router.post('/prizes', requireAuth, async (req, res) => {
   res.json({ ok: true, prizes });
 });
 
+router.post('/min-days', requireAuth, async (req, res) => {
+  let minDays;
+  try {
+    minDays = cleanMinDays(req.body);
+  } catch (e) {
+    return res.status(400).json({ error: String(e.message || e) });
+  }
+  await settings.updateOne({ _id: 'anki' }, { $set: { minDays, updatedAt: new Date() } }, { upsert: true });
+  res.json({ ok: true, minDays });
+});
+
 // the latest season's dates, or the next season's once the latest has ended
 router.post('/season', requireAuth, async (req, res) => {
   let seasons;
@@ -378,7 +395,6 @@ ${KSHSAA_HEAD}
  body{background:#f6f7f9;color:#1f2733;font-size:15px}
  h1{font-size:1.7rem;font-weight:700;letter-spacing:-.02em}
  .panel{background:#fff;border:1px solid #e1e6ef;border-radius:12px;padding:18px 20px;margin-bottom:18px}
- .lede{color:#5d6b82;max-width:640px}
  .prizes{background:#fff8e6;border:1px solid #f1d58a;border-radius:12px;padding:12px 18px;margin-bottom:18px;white-space:pre-line}
  .prizes b{display:block;font-size:.8rem;letter-spacing:.08em;color:#8a5a00;margin-bottom:2px}
  .belt{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;background:linear-gradient(120deg,#1c2330,#2c3a52);color:#eef2f8;border-radius:12px;padding:14px 20px;margin-bottom:18px}
@@ -395,6 +411,8 @@ ${KSHSAA_HEAD}
  .board .num{text-align:right;font-variant-numeric:tabular-nums}
  .board tr.me td{background:#eef4ff}
  .board td.cards{font-weight:700;font-size:1.05rem}
+ .met{background:#d8f3df;color:#14632d;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap}
+ .met-key{color:#14632d;font-weight:600}
  .rank{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;font-weight:700;font-size:.85rem;background:#eef1f6;color:#4a5b7d}
  .rank.r1{background:#f7d774;color:#5c4400}.rank.r2{background:#d9dee7;color:#3a4252}.rank.r3{background:#e8b48a;color:#5a2f0f}
  .muted{color:#6b778c;font-size:.85rem}
@@ -406,12 +424,11 @@ ${KSHSAA_HEAD}
 </style></head><body>
 ${kshsaaNav('/kshsaa-anki', 1000)}
 <div class="container pb-5" style="max-width:1000px">
-  <h1 class="mt-2">Anki leaderboard</h1>
-  <p class="lede">Cards studied in Anki, any deck, counted straight from each player's review log: every answer counts, the same number Anki shows as &ldquo;studied N cards today&rdquo;.</p>
+  <h1 class="mt-2 mb-3">Anki leaderboard</h1>
 
   <div id="signin" class="panel" hidden>
     <h2 class="h5">Sign in with your code</h2>
-    <p class="muted mb-2">The code your captain gave you, the same one your Anki add-on uses.</p>
+    <p class="muted mb-2">The code your captain gave you.</p>
     <form id="signinForm" class="d-flex flex-wrap gap-2" style="max-width:480px">
       <input id="codeInput" class="form-control" style="flex:1 1 220px" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button class="btn btn-primary" type="submit">Sign in</button>
@@ -426,8 +443,8 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
     <div class="panel">
       <div class="periodbar">
         <div class="btn-group" role="group" aria-label="Period" id="periodGroup">
-          <button type="button" class="btn btn-outline-primary btn-sm" data-period="week">Week</button>
           <button type="button" class="btn btn-outline-primary btn-sm" data-period="month">Month</button>
+          <button type="button" class="btn btn-outline-primary btn-sm" data-period="week">Week</button>
           <button type="button" class="btn btn-outline-primary btn-sm" data-period="season">Season</button>
         </div>
         <button type="button" class="btn btn-light btn-sm" id="earlier" aria-label="Earlier">&lsaquo;</button>
@@ -437,7 +454,7 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
           <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="signOut" hidden>Sign out</button></span>
       </div>
       <div class="table-wrap"><table class="board" id="board"></table></div>
-      <p class="muted mt-3 mb-0">Days run from Anki's daily rollover (4 AM unless changed). Streak counts days in a row with at least one card, through today or yesterday. A count updates when that player's Anki next sends; cards studied on a phone arrive once their computer's Anki syncs.</p>
+      <p class="muted mt-3 mb-0"><span id="minDaysNote"></span>Days start at Anki's daily rollover (4 AM unless changed). Streak: days in a row with at least one card. Counts update when a player's Anki next sends; phone reviews count once their computer syncs.</p>
     </div>
   </div>
 
@@ -445,13 +462,12 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
     <summary class="fw-semibold">Get on the board: install the add-on</summary>
     <ol class="steps mt-3 mb-2">
       <li>In Anki on a computer, choose Tools &rarr; Add-ons &rarr; Get Add-ons&hellip;, paste <span class="addon-id" id="addonId">${ANKIWEB_ID}</span> <button type="button" class="btn btn-outline-secondary btn-sm py-0" id="copyAddonId">Copy</button>, and restart Anki.</li>
-      <li>When Anki asks, paste the code your captain gave you. To change it later: Tools &rarr; Scholars Bowl leaderboard &rarr; Enter my code.
-        <b>Study on more than one computer? Use the same code on each.</b> That menu shows the code a computer already has, so you can copy it from there.</li>
-      <li>That's it. Your counts go out when Anki opens, when you finish studying, after you sync, and every half hour while Anki stays open. Studying on a phone counts once the computer's Anki syncs, so if you leave Anki open, press Sync now and then.
-        With add-on 1.2 or newer, each send covers every day since August 1, so cards you studied before installing still count.</li>
+      <li>When Anki asks, paste the code your captain gave you. To see or change it later: Tools &rarr; Scholars Bowl leaderboard &rarr; Enter my code.
+        <b>Study on more than one computer? Use the same code on each.</b></li>
+      <li>Counts send on their own. Phone reviews count once your computer's Anki syncs, so if you leave Anki open, press Sync now and then.</li>
     </ol>
     <p class="muted mb-2">Anki can't reach AnkiWeb? <a href="/kshsaa-anki/addon" download>Download the add-on file</a> and use Tools &rarr; Add-ons &rarr; Install from file&hellip; instead.</p>
-    <p class="muted mb-0">Only numbers leave Anki: cards answered, new cards, and minutes for each day. No card text, no deck names. It needs a recent Anki (2.1.50 or newer).</p>
+    <p class="muted mb-0">The add-on sends only daily counts (cards, new cards, minutes). Needs Anki 2.1.50 or newer.</p>
   </details>
 
   <div id="manage" hidden>
@@ -470,7 +486,7 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
     </div>
     <div class="panel">
       <div class="fw-semibold mb-1">Season Belt</div>
-      <p class="muted mb-2">Of the players in the race, whoever has the most cards between these dates holds the belt, and whoever holds it on the last day wins it. Untick &ldquo;In the race&rdquo; above for anyone who sits it out; they stay on every board.</p>
+      <p class="muted mb-2">Whoever has the most cards between these dates holds the belt; whoever holds it on the last day wins it. Untick &ldquo;In the race&rdquo; above for anyone sitting out.</p>
       <form id="seasonForm" class="d-flex flex-wrap gap-2 align-items-center">
         <label for="seasonFrom">From</label>
         <input id="seasonFrom" type="date" class="form-control" style="width:auto">
@@ -484,10 +500,22 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
     </div>
     <div class="panel">
       <label for="prizesText" class="fw-semibold mb-1">Prizes</label>
-      <p class="muted mb-2">Shown above the board. Say what the top spots win and when, for example &ldquo;Most cards in December: two hours of calculus tutoring from Andrew,&rdquo; or what the Season Belt winner gets.</p>
+      <p class="muted mb-2">Shown above the board, for example &ldquo;Most cards in December: two hours of calculus tutoring from Andrew.&rdquo;</p>
       <textarea id="prizesText" class="form-control" rows="3" maxlength="1000"></textarea>
       <button id="savePrizes" class="btn btn-outline-primary btn-sm mt-2" type="button">Save prizes</button>
       <span id="prizesMsg" class="muted ms-2"></span>
+    </div>
+    <div class="panel">
+      <div class="fw-semibold mb-1">Minimum days</div>
+      <p class="muted mb-2">A player's days turn green on the Month board once they reach this many.</p>
+      <form id="minDaysForm" class="d-flex flex-wrap gap-2 align-items-center">
+        <input id="minDaysMonth" type="number" min="1" max="31" required class="form-control" style="width:5.5rem">
+        <label for="minDaysMonth">a month,</label>
+        <input id="minDaysDecember" type="number" min="1" max="31" required class="form-control" style="width:5.5rem">
+        <label for="minDaysDecember">in December</label>
+        <button class="btn btn-outline-primary btn-sm" type="submit">Save</button>
+        <span id="minDaysMsg" class="muted"></span>
+      </form>
     </div>
   </div>
 </div>
@@ -498,7 +526,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 const fmt = n => Number(n || 0).toLocaleString('en-US');
 const dayLabel = key => new Date(key + 'T00:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const longDay = key => new Date(key + 'T00:00:00Z').toLocaleString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-const STATE = { period: 'week', back: 0, manage: false };
+const monthName = key => new Date(key + 'T00:00:00Z').toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+const STATE = { period: 'month', back: 0, manage: false };
 const seasonButton = document.querySelector('[data-period="season"]');
 // the Season Belt: a strap with a gold plate in the middle and one each side
 const BELT = '<svg class="belt-icon" viewBox="0 0 64 28" aria-hidden="true">' +
@@ -574,12 +603,18 @@ function drawBoard (d) {
   $('prizes').innerHTML = d.prizes ? '<b>PRIZES</b>' + esc(d.prizes) : '';
   $('viewerNote').textContent = d.viewer.name ? 'Signed in as ' + d.viewer.name : '';
   $('signOut').hidden = !d.viewer.name;
+  // a month: days in green once they reach its minimum, shown on phones in
+  // place of minutes
+  const need = d.minDays;
+  $('minDaysNote').innerHTML = need ? '<span class="met-key">Green</span>: ' + need + ' or more days in ' + monthName(d.from) + '. ' : '';
+  const daysCell = need ? 'num' : 'num hide-sm';
+  const minutesCell = need ? 'num hide-sm' : 'num';
   if (!d.players.length) {
     $('board').innerHTML = '<tbody><tr><td class="muted">Nobody is on the leaderboard yet.' + (d.viewer.manage ? ' Add players below.' : '') + '</td></tr></tbody>';
     return;
   }
   const beltTitle = d.belt && d.belt.over ? 'Won the ' + d.belt.years + ' Season Belt' : 'Holds the Season Belt';
-  const head = '<thead><tr><th>#</th><th>Player</th><th class="num">Cards</th><th class="num">Minutes</th><th class="num hide-sm">Days</th>' +
+  const head = '<thead><tr><th>#</th><th>Player</th><th class="num">Cards</th><th class="' + minutesCell + '">Minutes</th><th class="' + daysCell + '">Days</th>' +
     '<th class="num hide-sm">New</th><th class="num hide-sm">Best day</th>' + (season ? '<th class="num hide-sm">Belt days</th>' : '') +
     '<th class="num">Streak</th><th class="num hide-sm">Updated</th></tr></thead>';
   const rows = d.players.map(p => '<tr class="' + (p.me ? 'me' : '') + '">' +
@@ -589,8 +624,8 @@ function drawBoard (d) {
     (p.me ? ' <span class="muted">(you)</span>' : '') +
     (p.sitsOut ? ' <span class="muted">(sits out)</span>' : '') + '</td>' +
     '<td class="num cards">' + fmt(p.reviews) + '</td>' +
-    '<td class="num">' + fmt(p.minutes) + '</td>' +
-    '<td class="num hide-sm">' + p.days + '</td>' +
+    '<td class="' + minutesCell + '">' + fmt(p.minutes) + '</td>' +
+    '<td class="' + daysCell + '">' + (need && p.days >= need ? '<span class="met" title="' + need + ' days reached">' + p.days + ' ✓</span>' : p.days) + '</td>' +
     '<td class="num hide-sm">' + fmt(p.newCards) + '</td>' +
     '<td class="num hide-sm">' + fmt(p.best) + '</td>' +
     (season ? '<td class="num hide-sm">' + (p.sitsOut ? '' : p.beltDays || '') + '</td>' : '') +
@@ -627,8 +662,7 @@ function showCode (name, code) {
   box.hidden = false;
   box.innerHTML = '<div class="mb-1">Code for <b>' + esc(name) + '</b>, shown only this once:</div>' +
     '<span class="code" id="newCode">' + esc(code) + '</span> <button type="button" class="btn btn-outline-secondary btn-sm ms-2" id="copyCode">Copy</button>' +
-    '<div class="muted mt-1">They paste it into the add-on, the same code on every computer they study on, and use it to sign in here. ' +
-    'Lost it? Press New code to make another; the old one stops working on every computer.</div>';
+    '<div class="muted mt-1">They paste it into the add-on on every computer they study on, and sign in here with it.</div>';
   $('copyCode').addEventListener('click', () => {
     navigator.clipboard.writeText(code).then(() => { $('copyCode').textContent = 'Copied'; }, () => {});
   });
@@ -646,7 +680,7 @@ function drawSeasonForm (seasons, today) {
     ? 'No season yet. The Season tab and the belt show up once one is saved.'
     : open
       ? (latest.from > today ? 'Starts ' : 'Running since ') + longDay(latest.from) + '. Changing the dates changes this season.'
-      : 'The last season ended ' + longDay(latest.to) + '. Dates saved here start the next one, and the last one stays on the Season tab.';
+      : 'The last season ended ' + longDay(latest.to) + '. Dates saved here start the next one.';
 }
 
 async function loadPlayers () {
@@ -657,10 +691,12 @@ async function loadPlayers () {
     const behind = d.players.filter(older);
     $('addonNote').hidden = !behind.length;
     $('addonNote').textContent = behind.length
-      ? behind.map(p => p.name).join(', ') + (behind.length > 1 ? ' have' : ' has') + ' an older add-on, which sends only the last 60 days, so the season misses what they studied before that. ' +
-        'In Anki: Tools → Add-ons → Check for Updates, then restart Anki.'
+      ? behind.map(p => p.name).join(', ') + (behind.length > 1 ? ' have' : ' has') + ' an older add-on that sends only the last 60 days. ' +
+        'To update: Tools → Add-ons → Check for Updates, then restart Anki.'
       : '';
     drawSeasonForm(d.seasons, d.today);
+    $('minDaysMonth').value = d.minDays.month;
+    $('minDaysDecember').value = d.minDays.december;
     if (!d.players.length) { $('playerTable').innerHTML = ''; return; }
     $('playerTable').innerHTML = '<thead><tr><th>Player</th><th>Last sent</th><th class="hide-sm">Anki</th><th class="hide-sm">Add-on</th><th>In the race</th><th></th></tr></thead><tbody>' +
       d.players.map(p => '<tr><td>' + esc(p.name) + '</td><td class="muted">' + ago(p.lastSyncAt) + '</td><td class="muted hide-sm">' + esc(p.anki || '') + '</td>' +
@@ -708,7 +744,7 @@ $('playerTable').addEventListener('click', async e => {
   $('manageMsg').textContent = '';
   try {
     if (button.dataset.code) {
-      if (!confirm('Make a new code for ' + button.dataset.name + '? The old one stops working, in the add-on on every computer that uses it. ' +
+      if (!confirm('Make a new code for ' + button.dataset.name + '? The old one stops working on every computer. ' +
         'Only for a lost code: one code works on any number of computers.')) return;
       const d = await api('/kshsaa-anki/players/' + button.dataset.code + '/code', {});
       showCode(d.name, d.code);
@@ -769,6 +805,18 @@ $('savePrizes').addEventListener('click', async () => {
     load();
   } catch (e) {
     $('prizesMsg').textContent = e.message;
+  }
+});
+
+$('minDaysForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('minDaysMsg').textContent = '';
+  try {
+    await api('/kshsaa-anki/min-days', { month: $('minDaysMonth').value, december: $('minDaysDecember').value });
+    $('minDaysMsg').textContent = 'Saved.';
+    load();
+  } catch (err) {
+    $('minDaysMsg').textContent = err.message;
   }
 });
 

@@ -68,9 +68,7 @@ function fillSettings () {
   for (const [id, key] of [['subject', 'subject'], ['start-era', 'era'], ['start-nation', 'nation'], ['timer', 'timer']]) {
     if (saved[key] !== undefined && [...$(id).options].some(o => o.value === saved[key])) { $(id).value = saved[key]; }
   }
-  const asked = people.filter(person => person.questions > 0).length;
-  const deep = people.filter(person => !person.questions && person.deep).length;
-  $('data-note').textContent = `${people.length.toLocaleString()} people from Wikidata as of ${BUILT}: ${asked.toLocaleString()} in qbreader.org's high school questions (difficulty 2 to 5), and ${deep.toLocaleString()} deep cuts, only in college and open ones.`;
+  $('data-note').textContent = `${people.length.toLocaleString()} people, from Wikidata as of ${BUILT}.`;
 }
 
 function chip (adjective, isNew) {

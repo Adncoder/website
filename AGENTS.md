@@ -162,8 +162,8 @@ redeploy.
 | `routes/kshsaa-math.js`, `client/kshsaa-math/` | Math practice (`/kshsaa-math/`): a static page like Spanish practice, with physics as its own mode. `skills.js` lists every drill (one file per topic in `drills/`), `exact.js` reads and marks typed answers, `formulas.js` is the formula sheet and its flashcards, `anzan.js` makes flash anzan runs, `progress.js` keeps progress in the browser |
 | `routes/kshsaa-names.js`, `client/kshsaa-names/` | The name game (`/kshsaa-names/`): a static page like Math practice. `vocab.js` holds the subjects, fields, nationalities, and movements and reads Wikidata descriptions into them, `game.js` is the rules (who fits, typed names, points, rounds), `people.js` is the built list of people, `fixes.js` hand fixes laid over it, `app.js` the page |
 | `tools/build-name-game.js` | Builds `client/kshsaa-names/people.js` from Wikidata and qbreader.org. It only reads those two sites, never this site's database, and caches what they answer in `.name-game-cache/` (gitignored) |
-| `routes/kshsaa-anki.js` | The Anki leaderboard (`/kshsaa-anki`): the board and the Season Belt; player codes, prizes, season dates, and who sits out the race for the stats password; the add-on's `/sync`; and the add-on download (`/kshsaa-anki/addon`) |
-| `server/kshsaa/anki-board.js` | The leaderboard's numbers: weeks and months, the coach's seasons, checking what an add-on sends and which stored days it changes, ranks and streaks, the Season Belt, codes and their hashes |
+| `routes/kshsaa-anki.js` | The Anki leaderboard (`/kshsaa-anki`): the board and the Season Belt; player codes, prizes, a month's minimum days, season dates, and who sits out the race for the stats password; the add-on's `/sync`; and the add-on download (`/kshsaa-anki/addon`) |
+| `server/kshsaa/anki-board.js` | The leaderboard's numbers: weeks and months and a month's minimum days, the coach's seasons, checking what an add-on sends and which stored days it changes, ranks and streaks, the Season Belt, codes and their hashes |
 | `server/kshsaa/anki-addon/` | The Anki add-on, in Python: `stats.py` counts each day from Anki's review log, `client.py` sends the counts, `__init__.py` wires both into Anki. `test_stats.py` tests the counting and stays out of the download |
 | `server/kshsaa/zip.js` | Writes the zip the add-on downloads as (an `.ankiaddon` is a zip) |
 | `server/kshsaa/rebounds.js` | Which right answers came after every other team had missed, which celerity leaves out |
@@ -761,6 +761,12 @@ rank. It writes only the days whose counts changed (`syncChanges`), since a
 send now holds up to a year of days, and it accepts days back `SYNC_DAYS_BACK`
 (400). Weeks run Monday to Sunday and days are the player's own Anki days,
 labeled with the date they began.
+
+The board opens on the month, since the prizes are monthly. A month's board
+turns a player's Days green once they reach its minimum days (`minDaysFor`):
+20, or 10 in December, until the stats password saves other numbers under
+Manage (`minDays` in `kshsaa_settings` `anki`). Changing them changes past
+months' boards too, since nothing is stored per month.
 
 **The Season Belt.** The coach sets each season's dates under Manage
 (`seasons` in `kshsaa_settings` `anki`). Of the players in the race, whoever

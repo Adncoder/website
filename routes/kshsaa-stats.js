@@ -1133,8 +1133,8 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
       <details class="card mt-4">
         <summary>Add a game exported from MODAQ elsewhere</summary>
         <div class="card-body pt-0">
-          <p class="small text-secondary">Games read on this site save themselves &mdash; use
-          &ldquo;Save to team stats&rdquo; in the reader. This is for games exported from MODAQ somewhere else.</p>
+          <p class="small text-secondary">Only for games read outside this site. A game read here is already saved by
+          &ldquo;Save to team stats&rdquo;.</p>
           <div class="row g-2 align-items-end">
             <div class="col-sm-4"><label class="form-label small">Game name</label>
               <input class="form-control form-control-sm" id="label" placeholder="Tuesday practice, game 2"></div>
@@ -1151,18 +1151,16 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
 
     <div id="tabRoster" class="d-none">
     <div class="card mt-3"><div class="card-body">
-      <p class="note mb-2" style="margin-top:0">Names here autocomplete when setting up a round, even before
-      anyone has played, and the squad you assign is what shows in the stats table. One player per line;
-      grade, squad or pool, email, past rating, initials, and <code>captain</code> after commas are optional
-      (<code>Max Chen, 11, JV Blue, MC, captain, permanent, max@school.org, 7/10</code>; <code>N/A</code> clears a rating,
-      <code>permanent</code> fixes them to their squad, <code>coach</code> marks a coach). Pasting a name already on the
-      roster changes only what that line gives &mdash; the rest is left alone. Renaming a player updates every game they
-      played in; renaming them to a name already on the roster merges the two.</p>
+      <p class="note mb-2" style="margin-top:0">One player per line. After commas, any of grade, squad or pool,
+      initials, <code>captain</code>, <code>permanent</code> (keeps them on their squad), email, and past rating:
+      <code>Max Chen, 11, JV Blue, MC, captain, permanent, max@school.org, 7/10</code>. <code>N/A</code> clears a rating;
+      <code>coach</code> marks a coach. A name already on the roster changes only what its line gives. Renaming a player
+      updates their games, and renaming to a name already on the roster merges the two.</p>
       <div class="row g-2 align-items-start">
         <div class="col-sm-8"><textarea class="form-control form-control-sm" id="rosterText" rows="4"
           placeholder="Max Chen, 11&#10;Sarah Kim, 12&#10;Diego Alvarez, 9"></textarea>
           <label class="small mt-1 d-flex align-items-center gap-1"><input type="checkbox" id="rosterReplace">
-            This is the whole roster: remove every player not listed (coaches stay), and take squads, captains, and
+            This is the whole roster: remove anyone not listed (coaches stay), and take squads, captains, and
             initials from these lines</label></div>
         <div class="col-sm-4"><button class="btn btn-primary btn-sm w-100" id="rosterAdd">Add to roster</button>
           <div class="small mt-2" id="rosterMsg"></div></div>
@@ -1170,10 +1168,9 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
       <div class="row g-2 align-items-start mt-3">
         <div class="col-sm-8"><label class="form-label" for="squadText">Squads and pools, one per line, strongest squad first</label>
           <textarea class="form-control form-control-sm" id="squadText" rows="5"></textarea>
-          <p class="note mb-0">A squad's rotating spots come after a colon, each filled from the pools named:
+          <p class="note mb-0">Rotating spots go after a colon:
           <code>Varsity Crimson: 2 from Rotating Varsity Pool; 1 from JV Rotating Pool or JV Crimson Rotators</code>.
-          Mark a pool with no spots yet as <code>Name (pool)</code>. The team builder keeps permanent players on their
-          squad and fills only the spots from the pools.</p></div>
+          Write a pool with no spots yet as <code>Name (pool)</code>.</p></div>
         <div class="col-sm-4 pt-sm-4"><button class="btn btn-outline-primary btn-sm w-100" id="squadSave">Save squads</button>
           <div class="small mt-2" id="squadMsg"></div></div>
       </div>
@@ -1224,7 +1221,7 @@ var SORT_COLS = [
   { key: 'ppth', label: 'Points/question', tip: 'Points per tossup heard' },
   { key: 'adjusted', label: 'Adjusted', tip: 'Room-adjusted: how many of a 16-question round they would answer with nobody else buzzing' },
   { key: 'accuracy', label: 'Buzz accuracy', tip: 'Share of buzzes answered correctly, counting every wrong answer' },
-  { key: 'celerity', label: 'Celerity', tip: 'How early correct buzzes came: 1.000 is the first word, 0 the last. Leaves out answers given after the other team missed, when nobody was left to race' }
+  { key: 'celerity', label: 'Celerity', tip: 'How early correct buzzes came: 1.000 is the first word, 0 the last. Skips answers given after the other team missed' }
 ];
 var RESULTS = [
   { value: 10, label: '+10 correct' },
@@ -1384,7 +1381,7 @@ var ROSTER_COLS = [
   { key: 'name', label: 'Player', dir: 1 },
   { key: 'grade', label: 'Grade', dir: 1, width: '6rem' },
   { key: 'squad', label: 'Squad', dir: 1, width: '14rem' },
-  { key: 'rating', label: 'Past rating', dir: -1, width: '8rem', tip: 'Out of 10, from past seasons. N/A for anyone you have not seen play yet. The team builder blends it with stats.' },
+  { key: 'rating', label: 'Past rating', dir: -1, width: '8rem', tip: 'Out of 10, from past seasons. N/A for anyone you have not seen play yet. The team builder uses it only for players with no games.' },
   { key: 'hasPlayed', label: 'Status', dir: -1, width: '8rem' }
 ];
 
@@ -1786,8 +1783,7 @@ function render (d) {
   if (!d.totalGames) {
     $('content').innerHTML = '<div class="card mt-3"><div class="card-body text-center py-5">' +
       '<p class="mb-1 fw-semibold">No games recorded yet</p>' +
-      '<p class="text-secondary small mb-3">Read a round on this site and click &ldquo;Save to team stats&rdquo; ' +
-      'when the game ends &mdash; the numbers show up here.</p>' +
+      '<p class="text-secondary small mb-3">Read a round and click &ldquo;Save to team stats&rdquo; at the end.</p>' +
       '<a class="btn btn-primary btn-sm" href="/kshsaa-play">Read a round</a></div></div>';
     return;
   }
@@ -1814,8 +1810,7 @@ function render (d) {
         return '<button type="button" class="btn btn-sm btn-outline-secondary me-1 mb-1 chip' + (on ? ' active' : '') +
           '" aria-pressed="' + on + '" data-squad="' + esc(s) + '">' + esc(s) + '</button>';
       }).join('') + '</div>' +
-      '<p class="note mt-0 mb-2">Click squads to look at several at once, and tick players to add or take off anyone; ' +
-      'the card above the table adds up whoever is picked. A search looks through every squad.</p>' +
+      '<p class="note mt-0 mb-2">Click squads or tick players to see them combined.</p>' +
       '<div id="squadSummary"></div>' +
       '<input class="form-control form-control-sm mb-2" id="search" placeholder="Search players...">' +
       '<div class="card"><div class="card-body p-0"><div class="table-responsive">' +
@@ -1841,11 +1836,9 @@ function render (d) {
         '<td class="num">' + fmt(p.celerity, 'cel') + '</td></tr>';
     });
     h += '</tbody></table></div></div></div>' +
-      '<p class="note">Click a player for their correct answers, misses, and history by level and month. ' +
-      'Adjusted is how many of a 16-question round at ' + esc(d.adjustedLevel || 'this level') + ' they would answer ' +
-      'with nobody else buzzing, from how they did against whoever was in the room, so playing next to varsity does not ' +
-      'count against a JV player. Games where a varsity player held back are left out for them, and grayed numbers rest ' +
-      'on under two rounds of games.</p>' +
+      '<p class="note">Click a player for details. Adjusted: how many of a 16-question round at ' +
+      esc(d.adjustedLevel || 'this level') + ' they would answer with nobody else buzzing, allowing for who else was in ' +
+      'the room. Gray means under two rounds of games.</p>' +
       '<div id="spotlight" class="mt-2"></div>';
 
     // category heat grid - same section, its own table so neither gets squished
@@ -1865,7 +1858,7 @@ function render (d) {
 
   // ---- games ----
   h += '<h2>Games</h2><div id="gamesBox">' + gamesTable(d) + '</div>' +
-    '<p class="note">Click a day to show its games, and a game to see who scored, rename it, set its level, or fix a buzz.</p>';
+    '<p class="note">Click a day for its games, and a game to see or edit it.</p>';
 
   $('content').innerHTML = h;
 
@@ -2098,15 +2091,13 @@ function renderSquadSummary () {
     h += '</tr>';
   }
   h += '</tbody></table></div>' +
-    '<p class="note">Totals across every game in these filters that anyone in the group played.' +
     (strength
-      ? ' Team strength is how many of a 16-question round at ' + esc(DATA.adjustedLevel || 'this level') +
-        ' these players would answer together with nobody else buzzing, by the same room model as the Insights ' +
-        'team builder; the second row splits it by category.' +
+      ? '<p class="note">Team strength: how many of a 16-question round at ' + esc(DATA.adjustedLevel || 'this level') +
+        ' these players would answer together with nobody else buzzing; the second row splits it by category.' +
         (strength.measured < members.length
-          ? ' ' + (members.length - strength.measured) + ' of them have no games it can read yet and are left out of it.'
-          : '')
-      : '') + '</p></div></div>';
+          ? ' ' + (members.length - strength.measured) + ' of them have no games yet and are left out.'
+          : '') + '</p>'
+      : '') + '</div></div>';
   box.innerHTML = h;
   $('groupClear').onclick = function () {
     GROUP = { squads: [], added: [], removed: [] };
@@ -2331,8 +2322,7 @@ function renderEditor () {
     '<div class="col-md-3"><div class="form-label">Played</div><div class="small pt-1">' +
     new Date(EDIT.playedAt).toLocaleString() + ' &middot; ' + EDIT.tossupsRead + ' tossups</div></div></div>' +
     '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="gmHold"' + (holdBackOf(EDIT) ? ' checked' : '') + '>' +
-    '<label class="form-check-label small" for="gmHold">Varsity players held back (did not interrupt). Their answers here ' +
-    'stay out of their Insights numbers, and the JV players are not rated against them.' +
+    '<label class="form-check-label small" for="gmHold">Varsity players held back (did not interrupt).' +
     '<span class="text-secondary" id="gmHoldAuto">' + (EDIT.holdBack == null ? ' Set from the level.' : '') + '</span></label></div>';
 
   h += '<div class="subhead">Scorers</div><div id="gmScorers"></div>';
@@ -2373,8 +2363,7 @@ function renderEditor () {
   });
   h += '</tbody></table></div>' +
     '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="gmAddBuzz">+ Add a buzz</button>' +
-    '<p class="note">Interrupting only matters on a wrong answer: &minus;5 if the player interrupted, 0 if not. ' +
-    'A correct answer is +10 either way. Leave Q# blank if you do not know which question it was.</p>';
+    '<p class="note">Leave Q# blank if you do not know which question it was.</p>';
 
   h += '<div class="subhead">Notes</div>';
   if (EDIT.notes.length) {
@@ -2390,7 +2379,7 @@ function renderEditor () {
     h += '</tbody></table></div>';
   }
   h += '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="gmAddNote">+ Add a note</button>' +
-    '<p class="note">Notes about a player show on their card, including when you show it to them.</p>';
+    '<p class="note">Notes about a player show on their card, even when you show it to them.</p>';
 
   $('gmBody').innerHTML = h;
   $('gmTitle').textContent = EDIT.label || 'Game';

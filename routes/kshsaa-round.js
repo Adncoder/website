@@ -550,10 +550,8 @@ ${kshsaaNav('/kshsaa-play', 900)}
 <div class="container pb-4" style="max-width:900px">
   <h1 class="h4" id="title">Read a round</h1>
   ${readTabs('/kshsaa-round')}
-  <p class="text-secondary" id="intro">Builds a fresh, randomized 16-question round in official KSHSAA order
-  (1 world language, 3 language arts, 3 science/health, 3 social studies, 3 math, 2 fine arts,
-  1 year in review) drawn from the full question archive. A question is not used again until every
-  other question it competes with has been, whichever page built the round.</p>
+  <p class="text-secondary" id="intro">A 16-question round in KSHSAA order, to print or read elsewhere.
+  Questions don't repeat until the pool runs out.</p>
 
   <div class="card mb-3 no-print"><div class="card-body">
     <div class="mb-3">${levelControls()}</div>
@@ -569,11 +567,9 @@ ${kshsaaNav('/kshsaa-play', 900)}
   <div id="out"></div>
 
   <hr id="howtoRule">
-  <p class="small text-secondary mb-1" id="howto"><strong>How to run the round:</strong> download the MODAQ file, open
+  <p class="small text-secondary mb-1" id="howto">To read it in MODAQ elsewhere: open
   <a href="https://www.quizbowlreader.com" target="_blank" rel="noopener">quizbowlreader.com</a>, start a new game,
-  and load the file as the packet. Scoring per the KSHSAA manual: 10 points for a correct answer, no bonuses;
-  &minus;5 only for the first team's wrong answer on an interruption (a second-team interruption miss carries no penalty).
-  Teams get 10 seconds to buzz, 30&ndash;120 on computation questions as marked.</p>
+  and load the MODAQ file as the packet.</p>
 </div>
 
 <script>
