@@ -354,11 +354,7 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
     </ul>
 
     <h2 class="mt-3">Questions by level</h2>
-    <p class="note">How many questions each subject has at each level, and how many of those have not been
-    read in a round yet (red under ten rounds' worth). Math and World Language go by difficulty, Year in
-    Review by the level it was written for (and only from last year on); the rest by where they came from:
-    middle school quizbowl for Beginner, easy high school for JV, and regular high school, converted
-    quizbowl, and the KSHSAA archive for Varsity. A level reads easier questions too when its own run
+    <p class="note">Red: fewer than ten rounds&rsquo; worth unread. A level reads easier questions too when its own run
     short.</p>
     <div class="card"><div class="card-body p-0"><div class="table-responsive">
       <table class="table table-sm mb-0"><thead><tr>
@@ -368,10 +364,7 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
     </div></div></div>
 
     <h2>Review queue <span class="badge text-bg-secondary" id="pendingCount">0</span></h2>
-    <p class="note">Approving writes the question into the live collection immediately, along with
-    its stats document. Approved questions go straight into rounds at every level; math and World
-    Language ones are matched to each level by difficulty, and Year in Review ones are read at the level
-    picked on the card.</p>
+    <p class="note">Approved questions go straight into rounds. Year in Review is read at the level picked on its card.</p>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
       <select class="form-select form-select-sm w-auto" id="queueLevel" aria-label="Show questions at"></select>
       <button class="btn btn-sm btn-outline-success" id="approveAll">Approve all shown</button>

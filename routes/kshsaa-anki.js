@@ -378,7 +378,6 @@ ${KSHSAA_HEAD}
  body{background:#f6f7f9;color:#1f2733;font-size:15px}
  h1{font-size:1.7rem;font-weight:700;letter-spacing:-.02em}
  .panel{background:#fff;border:1px solid #e1e6ef;border-radius:12px;padding:18px 20px;margin-bottom:18px}
- .lede{color:#5d6b82;max-width:640px}
  .prizes{background:#fff8e6;border:1px solid #f1d58a;border-radius:12px;padding:12px 18px;margin-bottom:18px;white-space:pre-line}
  .prizes b{display:block;font-size:.8rem;letter-spacing:.08em;color:#8a5a00;margin-bottom:2px}
  .belt{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;background:linear-gradient(120deg,#1c2330,#2c3a52);color:#eef2f8;border-radius:12px;padding:14px 20px;margin-bottom:18px}
@@ -406,12 +405,11 @@ ${KSHSAA_HEAD}
 </style></head><body>
 ${kshsaaNav('/kshsaa-anki', 1000)}
 <div class="container pb-5" style="max-width:1000px">
-  <h1 class="mt-2">Anki leaderboard</h1>
-  <p class="lede">Cards studied in Anki, any deck, counted straight from each player's review log: every answer counts, the same number Anki shows as &ldquo;studied N cards today&rdquo;.</p>
+  <h1 class="mt-2 mb-3">Anki leaderboard</h1>
 
   <div id="signin" class="panel" hidden>
     <h2 class="h5">Sign in with your code</h2>
-    <p class="muted mb-2">The code your captain gave you, the same one your Anki add-on uses.</p>
+    <p class="muted mb-2">The code your captain gave you.</p>
     <form id="signinForm" class="d-flex flex-wrap gap-2" style="max-width:480px">
       <input id="codeInput" class="form-control" style="flex:1 1 220px" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button class="btn btn-primary" type="submit">Sign in</button>
@@ -437,7 +435,7 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
           <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="signOut" hidden>Sign out</button></span>
       </div>
       <div class="table-wrap"><table class="board" id="board"></table></div>
-      <p class="muted mt-3 mb-0">Days run from Anki's daily rollover (4 AM unless changed). Streak counts days in a row with at least one card, through today or yesterday. A count updates when that player's Anki next sends; cards studied on a phone arrive once their computer's Anki syncs.</p>
+      <p class="muted mt-3 mb-0">Days start at Anki's daily rollover (4 AM unless changed). Streak: days in a row with at least one card. Counts update when a player's Anki next sends; phone reviews count once their computer syncs.</p>
     </div>
   </div>
 
@@ -445,13 +443,12 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
     <summary class="fw-semibold">Get on the board: install the add-on</summary>
     <ol class="steps mt-3 mb-2">
       <li>In Anki on a computer, choose Tools &rarr; Add-ons &rarr; Get Add-ons&hellip;, paste <span class="addon-id" id="addonId">${ANKIWEB_ID}</span> <button type="button" class="btn btn-outline-secondary btn-sm py-0" id="copyAddonId">Copy</button>, and restart Anki.</li>
-      <li>When Anki asks, paste the code your captain gave you. To change it later: Tools &rarr; Scholars Bowl leaderboard &rarr; Enter my code.
-        <b>Study on more than one computer? Use the same code on each.</b> That menu shows the code a computer already has, so you can copy it from there.</li>
-      <li>That's it. Your counts go out when Anki opens, when you finish studying, after you sync, and every half hour while Anki stays open. Studying on a phone counts once the computer's Anki syncs, so if you leave Anki open, press Sync now and then.
-        With add-on 1.2 or newer, each send covers every day since August 1, so cards you studied before installing still count.</li>
+      <li>When Anki asks, paste the code your captain gave you. To see or change it later: Tools &rarr; Scholars Bowl leaderboard &rarr; Enter my code.
+        <b>Study on more than one computer? Use the same code on each.</b></li>
+      <li>Counts send on their own. Phone reviews count once your computer's Anki syncs, so if you leave Anki open, press Sync now and then.</li>
     </ol>
     <p class="muted mb-2">Anki can't reach AnkiWeb? <a href="/kshsaa-anki/addon" download>Download the add-on file</a> and use Tools &rarr; Add-ons &rarr; Install from file&hellip; instead.</p>
-    <p class="muted mb-0">Only numbers leave Anki: cards answered, new cards, and minutes for each day. No card text, no deck names. It needs a recent Anki (2.1.50 or newer).</p>
+    <p class="muted mb-0">The add-on sends only daily counts (cards, new cards, minutes). Needs Anki 2.1.50 or newer.</p>
   </details>
 
   <div id="manage" hidden>
@@ -470,7 +467,7 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
     </div>
     <div class="panel">
       <div class="fw-semibold mb-1">Season Belt</div>
-      <p class="muted mb-2">Of the players in the race, whoever has the most cards between these dates holds the belt, and whoever holds it on the last day wins it. Untick &ldquo;In the race&rdquo; above for anyone who sits it out; they stay on every board.</p>
+      <p class="muted mb-2">Whoever has the most cards between these dates holds the belt; whoever holds it on the last day wins it. Untick &ldquo;In the race&rdquo; above for anyone sitting out.</p>
       <form id="seasonForm" class="d-flex flex-wrap gap-2 align-items-center">
         <label for="seasonFrom">From</label>
         <input id="seasonFrom" type="date" class="form-control" style="width:auto">
@@ -484,7 +481,7 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
     </div>
     <div class="panel">
       <label for="prizesText" class="fw-semibold mb-1">Prizes</label>
-      <p class="muted mb-2">Shown above the board. Say what the top spots win and when, for example &ldquo;Most cards in December: two hours of calculus tutoring from Andrew,&rdquo; or what the Season Belt winner gets.</p>
+      <p class="muted mb-2">Shown above the board, for example &ldquo;Most cards in December: two hours of calculus tutoring from Andrew.&rdquo;</p>
       <textarea id="prizesText" class="form-control" rows="3" maxlength="1000"></textarea>
       <button id="savePrizes" class="btn btn-outline-primary btn-sm mt-2" type="button">Save prizes</button>
       <span id="prizesMsg" class="muted ms-2"></span>
@@ -627,8 +624,7 @@ function showCode (name, code) {
   box.hidden = false;
   box.innerHTML = '<div class="mb-1">Code for <b>' + esc(name) + '</b>, shown only this once:</div>' +
     '<span class="code" id="newCode">' + esc(code) + '</span> <button type="button" class="btn btn-outline-secondary btn-sm ms-2" id="copyCode">Copy</button>' +
-    '<div class="muted mt-1">They paste it into the add-on, the same code on every computer they study on, and use it to sign in here. ' +
-    'Lost it? Press New code to make another; the old one stops working on every computer.</div>';
+    '<div class="muted mt-1">They paste it into the add-on on every computer they study on, and sign in here with it.</div>';
   $('copyCode').addEventListener('click', () => {
     navigator.clipboard.writeText(code).then(() => { $('copyCode').textContent = 'Copied'; }, () => {});
   });
@@ -646,7 +642,7 @@ function drawSeasonForm (seasons, today) {
     ? 'No season yet. The Season tab and the belt show up once one is saved.'
     : open
       ? (latest.from > today ? 'Starts ' : 'Running since ') + longDay(latest.from) + '. Changing the dates changes this season.'
-      : 'The last season ended ' + longDay(latest.to) + '. Dates saved here start the next one, and the last one stays on the Season tab.';
+      : 'The last season ended ' + longDay(latest.to) + '. Dates saved here start the next one.';
 }
 
 async function loadPlayers () {
@@ -657,8 +653,8 @@ async function loadPlayers () {
     const behind = d.players.filter(older);
     $('addonNote').hidden = !behind.length;
     $('addonNote').textContent = behind.length
-      ? behind.map(p => p.name).join(', ') + (behind.length > 1 ? ' have' : ' has') + ' an older add-on, which sends only the last 60 days, so the season misses what they studied before that. ' +
-        'In Anki: Tools → Add-ons → Check for Updates, then restart Anki.'
+      ? behind.map(p => p.name).join(', ') + (behind.length > 1 ? ' have' : ' has') + ' an older add-on that sends only the last 60 days. ' +
+        'To update: Tools → Add-ons → Check for Updates, then restart Anki.'
       : '';
     drawSeasonForm(d.seasons, d.today);
     if (!d.players.length) { $('playerTable').innerHTML = ''; return; }
@@ -708,7 +704,7 @@ $('playerTable').addEventListener('click', async e => {
   $('manageMsg').textContent = '';
   try {
     if (button.dataset.code) {
-      if (!confirm('Make a new code for ' + button.dataset.name + '? The old one stops working, in the add-on on every computer that uses it. ' +
+      if (!confirm('Make a new code for ' + button.dataset.name + '? The old one stops working on every computer. ' +
         'Only for a lost code: one code works on any number of computers.')) return;
       const d = await api('/kshsaa-anki/players/' + button.dataset.code + '/code', {});
       showCode(d.name, d.code);

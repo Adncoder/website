@@ -11,8 +11,7 @@ import { refitMatch, showMatch, tickMatch } from './match.js';
 import { $, empty, layoutTiles, resetBoard } from './tiles.js';
 
 const channel = new URLSearchParams(window.location.search).get('channel') || '';
-const WAITING = 'Nothing on this screen yet. Start a round in the reader, or a game in the Octopus Arcade, ' +
-  'in the tab that opened this window, and it appears here by itself.';
+const WAITING = 'Waiting for a round or arcade game in the tab that opened this window.';
 
 // what is on the screen now: a kind and which round or game
 let current = null;

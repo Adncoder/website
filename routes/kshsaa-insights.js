@@ -209,14 +209,10 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
         <span class="small ms-2" id="assignMsg"></span>
       </div>
       <div class="note" id="unplaced"></div>
-      <p class="note">"Knows about" is how many of a round&rsquo;s 16 questions at the chosen level the starters would answer
-      with nobody else buzzing. It comes from how often each player answered against whoever else was in the room, so
-      playing next to varsity does not count against a JV player, and a game where varsity held back is left out for the
-      varsity players in it. Teams are built from each player&rsquo;s Adjusted, the same number as in Player focus below;
-      a past rating from the roster (&#9733;, out of 10) only places someone with no games yet.
-      Permanent players stay on their squad, and a squad's rotating spots are filled only from the pools the Roster tab
-      names for them. Players in a pool stay in it when squads are saved. Grayed names have under two rounds of games, so
-      their Adjusted is still mostly the team&rsquo;s average.</p>
+      <p class="note">&ldquo;Knows about&rdquo;: how many of a round&rsquo;s 16 questions at that level the starters would
+      answer with nobody else buzzing. Teams are built from each player&rsquo;s Adjusted; a past rating (&#9733;) only places
+      someone with no games yet. Permanent players stay on their squad, and rotating spots fill from the pools the Roster
+      tab names. Gray means under two rounds of games.</p>
     </div></div>
 
     <div class="d-flex justify-content-between align-items-end">
@@ -231,8 +227,7 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
       <tbody id="focus"></tbody></table>
     </div></div></div>
     <p class="note">Adjusted: how many of a 16-question round at <span id="focusLevel"></span> the player would answer with
-    nobody else buzzing, from how they did against whoever was in the room. Trend: the change in that between their two
-    most recent months. Games where a varsity player held back are left out for them.</p>
+    nobody else buzzing. Trend: how that changed between their two most recent months.</p>
 
     <h2>Question difficulty</h2>
     <div class="card"><div class="card-body p-0"><div class="table-responsive">
@@ -242,8 +237,7 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
       <tbody id="difficulty"></tbody></table>
     </div></div></div>
     <p class="note">Buzz point: how much of the question was left when the right answer came (1.00 is the first word).
-    Spread: how much that varied &mdash; a high spread means questions swing between easy and hard.
-    Both leave out answers given after the other team missed: nobody was left to race, so a good team waits for the end.</p>
+    Spread: how much that varied. Both skip answers given after the other team missed.</p>
     <div id="tournamentDifficulty"></div>
     <div id="schools"></div>
     <div id="losing"></div>
@@ -799,7 +793,7 @@ $('assign').onclick = function () {
     (rotating ? ' The ' + rotating + ' in rotating spots stay in their pools.' : ''))) return;
   postJson('/kshsaa-stats/roster/assign', { assignments: assignments }).then(function (res) {
     $('assignMsg').innerHTML = res.ok
-      ? '<span class="text-success">Done. Squads are updated on the roster.</span>'
+      ? '<span class="text-success">Squads saved to the roster.</span>'
       : '<span class="text-danger">' + esc(res.d.error || 'could not save') + '</span>';
   });
 };
@@ -944,16 +938,14 @@ function renderTournaments () {
         '<td class="num">' + (t.estimated ? '&asymp;' : '') + (t.read ? Math.round(100 * t.answered / t.read) : 0) + '%</td>' +
         '<td class="num">' + (guessed(t) ? '&asymp;' : '') + t.difficulty.toFixed(2) + '</td><td class="num">' + t.typical.toFixed(1) + ' of 16</td></tr>';
     }).join('') + '</tbody></table></div></div></div>' +
-    '<p class="note">Difficulty comes from how often nobody answered, given who was in the room: ' + esc(ref) + ' is 1.00, and lower is easier. ' +
+    '<p class="note">Difficulty: how often nobody answered, given who was in the room. ' + esc(ref) + ' is 1.00; lower is easier. ' +
     'Our average player: how many of a round&rsquo;s 16 they would answer with nobody else buzzing' +
-    (DATA.typicalAtReference == null ? '' : ' (' + DATA.typicalAtReference.toFixed(1) + ' at ' + esc(ref) + ')') + '. ' +
-    'Strengths use each tournament&rsquo;s own difficulty, not the level it was entered as, so sweeping an easy tournament counts for less. ' +
-    'A tournament starts out as hard as the typical one entered at its level, by one round&rsquo;s worth, so a few rounds say less than many.' +
+    (DATA.typicalAtReference == null ? '' : ' (' + DATA.typicalAtReference.toFixed(1) + ' at ' + esc(ref) + ')') + '.' +
     (list.some(function (t) { return t.estimated; })
-      ? ' &asymp;: some of its sheets have no record of the other team&rsquo;s points, so whether anyone answered the questions we missed there is estimated.'
+      ? ' &asymp; on Answered by anyone: some sheets lack the other team&rsquo;s points, so it is estimated.'
       : '') +
     (list.some(guessed)
-      ? ' On a difficulty, &asymp; means none of its sheets has the other team&rsquo;s points: it assumes the schools we played were as strong as our lineup, so take it as a rough guess.'
+      ? ' &asymp; on Difficulty: no sheet has the other team&rsquo;s points, so it is a rough guess.'
       : '') + '</p>';
 }
 
@@ -984,11 +976,9 @@ function renderSchools () {
         '<td class="num text-secondary">' + (s.oursAlone == null ? '-' : s.oursAlone.toFixed(1)) + '</td></tr>';
     }).join('') + '</tbody></table></div></div></div>' +
     '<p class="note">They answer alone: how many of a round&rsquo;s 16 questions the school would answer with nobody else buzzing, ' +
-    'at the typical tournament of its level. It comes from every round against them, given who we had in the room and how hard ' +
-    'each tournament played, and our lineups against them are measured the same way. A school starts out as strong as the lineups ' +
-    'we sent, by half a round&rsquo;s worth, so one game says less than several.' +
+    'at a typical tournament of its level. Our lineups alone: the same for the players we sent against them.' +
     (list.some(function (s) { return s.guess; })
-      ? ' &asymp;: none of our sheets against them kept their side, so it is mostly a guess from our lineup.'
+      ? ' &asymp;: no sheet against them kept their points, so it is mostly a guess.'
       : '') +
     (merged.length
       ? ' Typed more than one way and counted as one school: ' + merged.map(function (s) { return esc([s.name].concat(s.alsoTyped).join(' / ')); }).join('; ') + '.'
@@ -1025,8 +1015,7 @@ function renderLosing () {
     levels.map(function (l) {
       return rows.filter(function (r) { return r.level === l; }).map(row).join('') + row(totals[l]);
     }).join('') + '</tbody></table></div></div></div>' +
-    '<p class="note">From tournament sheets that kept the other team&rsquo;s side: no chairs, and none whose other side went unrecorded. ' +
-    'The subjects other schools beat us to most come first. Nobody got: questions neither team answered.</p>';
+    '<p class="note">From tournament sheets with both teams&rsquo; points. The subjects other schools beat us to most come first.</p>';
 }
 
 function levelName (key) {

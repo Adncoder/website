@@ -138,8 +138,7 @@ ${kshsaaNav('/kshsaa-play', 1100)}
     <div class="form-check mb-3" id="holdBackBox">
       <input class="form-check-input" type="checkbox" id="holdBack">
       <label class="form-check-label" for="holdBack">Varsity players are holding back (not interrupting)</label>
-      <div class="form-text">On by default for JV and Beginner. Their answers then stay out of their Insights numbers,
-        and the JV players are not rated against them.</div>
+      <div class="form-text">On by default for JV and Beginner.</div>
     </div>
 
     <div class="row g-4" id="teams"></div>
@@ -186,7 +185,7 @@ ${kshsaaNav('/kshsaa-play', 1100)}
       title="Throw this question out and read another from the same category in its place">Replace question</button>
     <span id="replaceMsg" class="text-secondary"></span>
     <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="screenBtn"
-      title="A second window for the projector: the scores, the question, the clock, and anything held up">Scoreboard window</button>
+      title="A second window for the projector">Scoreboard window</button>
     <button type="button" class="btn btn-sm btn-outline-primary ms-auto" id="nextRound"
       title="Start a fresh round with the same teams, then change whoever swapped out">Next round with these teams &rarr;</button>
   </div>
@@ -247,8 +246,7 @@ const NAQT_FORMAT = {
 };
 const FORMAT_NOTES = {
   kshsaa: '16 questions at 10 points, saved to team stats.',
-  naqt: '24 tossups and 24 bonuses from qbreader.org in NAQT\\'s high school mix: 15 for a buzz before the (*), ' +
-    '10 after, \\u22125 for a neg, and a three-part bonus for the team that answers. Practice only: not saved to stats.'
+  naqt: '24 tossups and bonuses from qbreader.org, scored like NAQT. Not saved to stats.'
 };
 
 let KNOWN = [];
@@ -618,7 +616,7 @@ function validatedPlayers () {
     const key = e.team.toLowerCase();
     if (key in colOf && colOf[key] !== e.col) {
       warn.className = 'alert alert-danger mt-3';
-      warn.innerHTML = 'Two teams are both called <strong>' + esc(e.team) + '</strong>. Give each team its own name.';
+      warn.innerHTML = 'Two teams are both called <strong>' + esc(e.team) + '</strong>.';
       return null;
     }
     colOf[key] = e.col;
@@ -636,7 +634,7 @@ function validatedPlayers () {
     const v = e.input.value.trim().toLowerCase();
     if (seen[v]) {
       warn.className = 'alert alert-danger mt-3';
-      warn.innerHTML = '<strong>' + esc(e.input.value) + '</strong> is entered twice. Each player can only be on one team, once.';
+      warn.innerHTML = '<strong>' + esc(e.input.value) + '</strong> is entered twice.';
       return null;
     }
     seen[v] = true;
@@ -644,8 +642,8 @@ function validatedPlayers () {
 
   const unknown = entries.filter(e => !KNOWN.some(k => k === e.input.value.trim()));
   if (unknown.length) {
-    let h = '<strong>New names detected.</strong> Pick the existing player if this is the same person &mdash; ' +
-      'otherwise confirm they are new, so stats do not get split across spellings.<div class="mt-2">';
+    let h = '<strong>New names.</strong> Pick the existing player if it is the same person, or confirm they are new.' +
+      '<div class="mt-2">';
     unknown.forEach((e, idx) => {
       const typed = e.input.value.trim();
       const sugg = suggestionsFor(typed);
@@ -1037,9 +1035,7 @@ function renderDurations () {
     .map((s, i) => s === DEFAULT_SECONDS ? null : 'Q' + (i + 1) + ': ' + s + 's')
     .filter(Boolean);
   // explanation lives in a tooltip so the bar stays compact inside the reader
-  $('timerBar').title = '10s to buzz by default, set automatically per question. ' +
-    '"+5s" gives the opponents the time left plus five seconds after a wrong answer with no ' +
-    'interruption; on an interruption the question is reread and the clock resets on its own.' +
+  $('timerBar').title = '10s to buzz unless the question says otherwise.' +
     (timed.length ? ' Longer limits this round: ' + timed.join(', ') + '.' : '');
 }
 

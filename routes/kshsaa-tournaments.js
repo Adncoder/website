@@ -270,8 +270,7 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
 
     <h2>Scoresheets to print</h2>
     <div class="card"><div class="card-body">
-      <p class="note mt-0 mb-2">Two games to a page, laid out like the entry form below: write the player's number
-      on each question. Fill in the names from a squad, or leave them blank to write in.</p>
+      <p class="note mt-0 mb-2">Two games to a page. Write the player's number on each question.</p>
       <div class="d-flex flex-wrap gap-2 align-items-end">
         <div><label class="form-label" for="psSquad">Names</label>
           <select class="form-select form-select-sm" id="psSquad"></select></div>
@@ -566,19 +565,19 @@ function renderSheet () {
   $('resultBox').classList.toggle('d-none', totals || MODE !== 'unrecorded');
   $('sheetDetail').classList.toggle('d-none', noQuestions);
   $('subNote').classList.toggle('d-none', totals);
-  $('subNote').textContent = 'Tick sat for anyone who was there but sat this round.' +
-    (noQuestions ? '' : " A sub who came in partway: set the questions they were in for, and the player they replaced's.");
+  $('subNote').textContent = 'Tick sat for anyone who sat this round.' +
+    (noQuestions ? '' : ' For a sub who came in partway, set the questions each of them played.');
   $('playersLabel').textContent = totals ? "Each player's points for the whole tournament"
     : noQuestions ? 'Who played, if anyone knows' : 'Players, by their number on the sheet';
   $('modeNote').classList.toggle('d-none', MODE === 'recorded' && !noQuestions);
   $('modeNote').textContent = totals
-    ? "Only each player's total: it counts in their Tournaments, Points, and Per tournament on this page, and in no record, per-question numbers, or Insights."
+    ? 'Counts only in Tournaments, Points, and Per tournament on this page.'
     : noQuestions
-      ? 'Only the final scores: the game counts in the record, and in the Tournaments count of whoever played, but not in points, per-question numbers, or Insights.'
+      ? "Counts in the record and in each player's Tournaments, not in points or Insights."
       : MODE === 'chair'
-        ? 'A chair: nobody to play, so the game counts in the stats but is neither a win nor a loss.'
+        ? 'Counts in the stats, but not as a win or a loss.'
         : MODE === 'unrecorded'
-          ? 'Type in our side only. Add their final score if the sheet has it, or else who won, if anyone knows.'
+          ? 'Type in our side only, plus their final score or who won if known.'
           : '';
 }
 
@@ -1340,11 +1339,9 @@ function renderSeason () {
         '<td class="num">' + t.correct + '</td><td class="num">' + t.negs + '</td>' +
         '<td class="num">' + (t.heard ? t.ppq.toFixed(2) : '-') + '</td></tr>';
     }).join('') + '</tbody></table></div></div></div>' +
-    '<p class="note">Click a column to sort by it, and again to turn the order around. ' +
-    'Rounds: rounds played, of the rounds at the tournaments a player went to, playoffs included. ' +
-    'Who sat a round: everyone the tournament&rsquo;s rounds list for the team, playing or ticked sat, who did not play that one.' +
-    (scoresOnly ? ' Rounds with only the final scores count in Tournaments and Rounds, and nowhere else.' : '') +
-    (totals ? " A tournament with only each player's total adds to Tournaments, Points, and Per tournament, and not to Rounds, Correct, &minus;5s, or Points/question." : '') +
+    '<p class="note">Rounds: rounds played, of the rounds at the tournaments a player went to, playoffs included.' +
+    (scoresOnly ? ' Rounds with only the final scores count in Tournaments and Rounds only.' : '') +
+    (totals ? " Sheets with only each player's total count in Tournaments, Points, and Per tournament only." : '') +
     '</p>';
 }
 

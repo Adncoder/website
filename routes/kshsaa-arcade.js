@@ -102,9 +102,8 @@ ${kshsaaNav('/kshsaa-play', 1200)}
   </div>
 
   <div id="setup">
-    <p class="text-secondary small mb-3">Fun rounds for any number of teams on one lockout system. Pick a game, name
-      the teams, and start: lives, points, eliminations, and the winner are kept for you, and a second window puts the
-      scoreboard on the projector. Arcade games are not saved to team stats, and their questions still count as unread.</p>
+    <p class="text-secondary small mb-3">Fun rounds for any number of teams on one lockout system. Not saved to team
+      stats, and the questions still count as unread.</p>
 
     <div id="resumeBox" class="alert alert-info py-2 d-none"></div>
 
@@ -113,8 +112,7 @@ ${kshsaaNav('/kshsaa-play', 1200)}
     <ul class="small text-secondary mb-4" id="modeRules"></ul>
 
     <h2 class="h6 fw-semibold mb-1">Teams</h2>
-    <div class="small text-secondary mb-2">A team's key is what you press when its light comes on, or what a USB
-      buzzer system types for it. Once a team is out, its key does nothing.</div>
+    <div class="small text-secondary mb-2">Press a team's key when its light comes on.</div>
     <div id="teamRows"></div>
     <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
       <button type="button" class="btn btn-sm btn-outline-secondary" id="addTeam">+ Add a team</button>
@@ -153,8 +151,7 @@ ${kshsaaNav('/kshsaa-play', 1200)}
 
     <h2 class="h6 fw-semibold mt-4">Questions</h2>
     <div class="alert alert-info py-2 small d-none" id="quizbowlHint">Quizbowl reads whole tossups and bonuses from
-      qbreader.org: middle school sets for Beginner, easy high school for JV, and regular high school for Varsity.
-      Quizbowl has no World Language, and the math menu does not apply.</div>
+      qbreader.org. It has no World Language, and the math menu does not apply.</div>
     ${levelControls()}
     <div class="form-label fw-semibold mb-1">Categories</div>
     <div class="d-flex flex-wrap gap-3 mb-1">
@@ -162,9 +159,8 @@ ${kshsaaNav('/kshsaa-play', 1200)}
         <input class="form-check-input cat" type="checkbox" id="cat-${i}" value="${c}"${c === 'World Language' || EXTRA_CATEGORIES.includes(c) ? '' : ' checked'}>
         <label class="form-check-label" for="cat-${i}">${c}</label></div>`).join('')}
     </div>
-    <div class="small text-secondary">World Language questions are held up, not read: the console puts their text on the scoreboard.
-      Sports and Pop Culture (movies, music, TV, video games) come from qbreader.org's school sets of the last eight
-      years, shortened to the level the way the other quizbowl questions here are.</div>
+    <div class="small text-secondary">World Language questions go up on the scoreboard instead of being read aloud.
+      Sports and Pop Culture come from qbreader.org.</div>
 
     <button type="button" class="btn btn-primary mt-4" id="start">Get questions &amp; set up the game</button>
     <span class="ms-2 small" id="status"></span>
