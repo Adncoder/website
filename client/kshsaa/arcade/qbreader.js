@@ -2,9 +2,9 @@
 // answers any site: Sports and Pop Culture for every mode, cut to the level's
 // length the way the giveaway imports cut theirs (giveaway.js), and for
 // Quizbowl whole tossups and three-part bonuses in every category. None of
-// them is stored in this site's database, so none is ever counted as read,
-// and they come from standard sets only, which keeps out the adult-themed
-// "trash" tournaments.
+// them is stored in this site's database, only the ids of those games have
+// read (/kshsaa-round/heard), so they do not repeat. They come from standard
+// sets only, which keeps out the adult-themed "trash" tournaments.
 
 import { questionForLevel } from '../giveaway.js';
 
@@ -20,7 +20,7 @@ const DIFFICULTY = { beginner: 1, jv: 2, varsity: 3 };
 // giveawaySlotOf; World Language has nothing in quizbowl to match it
 const QUERY = {
   'Language Arts': { categories: 'Literature,Mythology' },
-  // its math is dropped once it comes back (fromTossup)
+  // its math is dropped once it comes back (isStrayMath)
   'Science/Health': { categories: 'Science' },
   'Social Studies': { categories: 'History,Geography,Social Science,Religion,Philosophy' },
   Mathematics: { subcategories: 'Other Science', alternateSubcategories: 'Math' },
@@ -30,11 +30,21 @@ const QUERY = {
   'Pop Culture': { subcategories: 'Movies,Music,Television,Video Games,Other Pop Culture' }
 };
 
-// cut questions that cannot stand alone are dropped, so ask for this many times more
-const CUT_SPARE = 3;
+// The levels Sports and Pop Culture come from, the game's own first. The
+// Beginner and JV sets have only a few dozen Sports questions, so once those
+// have all been heard, harder ones are cut to the game's level.
+const FROM_LEVELS = { beginner: ['beginner', 'jv', 'varsity'], jv: ['jv', 'varsity'], varsity: ['varsity'] };
+// Some of what comes back has been heard, or cannot stand alone once cut. Ask
+// for this many in those two small categories, and in Quizbowl's big ones for
+// this many times what is needed.
+const ASK_CUT = 100;
+const WHOLE_SPARE = 3;
 
 /** Whether qbreader.org has questions for a category. */
 export const fromQbreader = label => Object.hasOwn(QUERY, label);
+
+/** Math among the science: qbreader files it there, and here it is its own category. */
+const isStrayMath = (q, label) => label === 'Science/Health' && q.alternate_subcategory === 'Math';
 
 /**
  * The oldest set year to read from: current events and pop culture go stale.
@@ -78,7 +88,7 @@ export function qbreaderUrl (kind, label, level, number, year = new Date().getFu
  *   null if it cannot be cut to stand alone
  */
 export function fromTossup (t, label, level, whole) {
-  if (label === 'Science/Health' && t.alternate_subcategory === 'Math') return null;
+  if (isStrayMath(t, label)) return null;
   const text = String(t.question_sanitized || '').replace(/\s+/g, ' ').trim();
   const question = whole ? text : questionForLevel(text, level);
   if (!question || !t.answer_sanitized) return null;
@@ -101,6 +111,7 @@ export function fromTossup (t, label, level, whole) {
  * @returns {?Bonus} null unless it has three parts, each with an answer
  */
 export function fromBonus (b, label) {
+  if (isStrayMath(b, label)) return null;
   const parts = b.parts_sanitized || [];
   const answers = b.answers_sanitized || [];
   if (parts.length !== 3 || answers.length !== 3 || answers.some(a => !a)) return null;
@@ -133,6 +144,26 @@ async function get (url) {
 }
 
 /**
+ * Up to `each` tossups of one category: new ones, the level's own first, then
+ * any already heard, marked `heard`.
+ */
+async function tossupsFor (label, { level, each, whole, heard }) {
+  const fresh = [];
+  const again = [];
+  for (const from of whole ? [level] : FROM_LEVELS[level]) {
+    const d = await get(qbreaderUrl('tossup', label, from, whole ? each * WHOLE_SPARE : ASK_CUT));
+    for (const t of d.tossups || []) {
+      const q = fromTossup(t, label, level, whole);
+      if (!q) continue;
+      if (heard.has(q.id)) again.push({ ...q, heard: true });
+      else fresh.push(q);
+    }
+    if (fresh.length >= each) break;
+  }
+  return fresh.concat(again).slice(0, each);
+}
+
+/**
  * Questions for some categories, about `each` of each: tossups shaped for
  * pickQuestions, and for Quizbowl bonuses to hand the picked ones (withBonuses).
  * @param {object} options
@@ -140,18 +171,16 @@ async function get (url) {
  * @param {string} options.level
  * @param {number} options.each
  * @param {boolean} options.whole - whole tossups, and bonuses, for Quizbowl
+ * @param {Set<string>} [options.heard] - ids the teams have heard before
  * @returns {Promise<{tossups: object[], bonuses: Bonus[]}>}
  */
-export async function fetchQbreader ({ labels, level, each, whole }) {
-  const ask = whole ? each : each * CUT_SPARE;
+export async function fetchQbreader ({ labels, level, each, whole, heard = new Set() }) {
   try {
     // the API allows 20 requests a second, and there are at most eight categories
-    const tossups = (await Promise.all(labels.map(label => get(qbreaderUrl('tossup', label, level, ask))
-      .then(d => (d.tossups || []).map(t => fromTossup(t, label, level, whole)).filter(Boolean).slice(0, each)))))
-      .flat();
+    const tossups = (await Promise.all(labels.map(label => tossupsFor(label, { level, each, whole, heard })))).flat();
     if (!whole) return { tossups, bonuses: [] };
-    const bonuses = (await Promise.all(labels.map(label => get(qbreaderUrl('bonus', label, level, each))
-      .then(d => (d.bonuses || []).map(b => fromBonus(b, label)).filter(Boolean)))))
+    const bonuses = (await Promise.all(labels.map(label => get(qbreaderUrl('bonus', label, level, each * WHOLE_SPARE))
+      .then(d => (d.bonuses || []).map(b => fromBonus(b, label)).filter(b => b && !heard.has(b.id)).slice(0, each)))))
       .flat();
     return { tossups, bonuses };
   } catch (e) {

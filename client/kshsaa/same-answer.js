@@ -5,8 +5,9 @@
 // among the other's. That also counts "Kansas" and "Kansas City" as one,
 // which costs nothing: the pools are deep, and the next pick is as good.
 //
-// Round building (routes/kshsaa-round.js) runs this in Node and NAQT rounds
-// (naqt.js) in the browser, so it imports nothing.
+// Round building (routes/kshsaa-round.js) runs this in Node, and NAQT rounds
+// (naqt.js) and the arcade (arcade/questions.js) in the browser, so it imports
+// nothing.
 
 // words that never tell two answers apart, English and the articles of the
 // languages titles come in

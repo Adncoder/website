@@ -33,6 +33,7 @@ export class ArcadeError extends Error {}
  * @property {string} [source]
  * @property {string} [tier]
  * @property {import('./qbreader.js').Bonus} [bonus] - Quizbowl: the bonus the team that gets it plays
+ * @property {boolean} [heard] - read before this game, which had nothing new left to read
  */
 
 /**
@@ -371,6 +372,27 @@ export function replay (game) {
     state.log.push({ q: state.q, text: describe(game, e, before, state) });
   }
   return state;
+}
+
+/**
+ * The ids of what a game's teams have heard: every question that has come up
+ * since play started, skipped and thrown-out ones too, and every bonus played.
+ * @param {Game} game
+ * @returns {string[]}
+ */
+export function heardIn (game) {
+  if (!game.started) return [];
+  const ids = new Set();
+  let question = null;
+  for (const e of game.events) {
+    if (e.t === 'question') {
+      question = game.questions[e.q];
+      ids.add(question.id);
+    } else if (e.t === 'correct' && question.bonus) {
+      ids.add(question.bonus.id);
+    }
+  }
+  return [...ids];
 }
 
 /**
