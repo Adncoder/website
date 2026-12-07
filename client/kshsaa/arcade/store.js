@@ -5,6 +5,8 @@
 // scoreboard window hears each save through onGameSaved.
 
 const GAME = 'kshsaa-arcade-game:';
+// kept apart from the game, which only the tab running it may write
+const TOLD = 'kshsaa-arcade-told:';
 const SETUP = 'kshsaa-arcade-setup';
 const MY_GAME = 'kshsaa-arcade-current';
 // games untouched this long are cleared out
@@ -42,7 +44,14 @@ function remove (storage, key) {
 export const loadGame = id => read(area('localStorage'), GAME + id);
 /** @returns {boolean} false if it could not be saved */
 export const saveGame = game => write(area('localStorage'), GAME + game.id, game);
-export const forgetGame = id => remove(area('localStorage'), GAME + id);
+export function forgetGame (id) {
+  remove(area('localStorage'), GAME + id);
+  remove(area('localStorage'), TOLD + id);
+}
+
+/** The ids a game has already told the site its teams heard. */
+export const loadTold = id => read(area('localStorage'), TOLD + id) || [];
+export const saveTold = (id, ids) => write(area('localStorage'), TOLD + id, ids);
 
 /**
  * Every saved game, newest first.
@@ -59,7 +68,7 @@ export function savedGames (now = Date.now()) {
   const games = [];
   for (const key of keys) {
     const game = read(storage, key);
-    if (!game || now - (game.updatedAt || 0) > KEEP_MS) remove(storage, key);
+    if (!game || now - (game.updatedAt || 0) > KEEP_MS) forgetGame(key.slice(GAME.length));
     else games.push(game);
   }
   return games.sort((a, b) => b.updatedAt - a.updatedAt);

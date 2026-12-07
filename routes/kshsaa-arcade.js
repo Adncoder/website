@@ -6,9 +6,9 @@
 // code in client/kshsaa/arcade/ (rules in engine.js and modes/, the console in
 // console.js), so none of it runs inside this template literal, and its
 // projector view is the shared scoreboard window (routes/kshsaa-scoreboard.js).
-// Questions come from the round builder's practice sets, which do not count
-// them as read, and from qbreader.org (Sports, Pop Culture, and all of
-// Quizbowl); arcade games are not saved to stats.
+// Questions come from the round builder's practice sets and from qbreader.org
+// (Sports, Pop Culture, and all of Quizbowl), and count as read once they come
+// up in a game (/kshsaa-round/heard); arcade games are not saved to stats.
 
 import { Router } from 'express';
 import { CATEGORIES, levelControls } from './kshsaa-round.js';
@@ -103,7 +103,7 @@ ${kshsaaNav('/kshsaa-play', 1200)}
 
   <div id="setup">
     <p class="text-secondary small mb-3">Fun rounds for any number of teams on one lockout system. Not saved to team
-      stats, and the questions still count as unread.</p>
+      stats. Questions don't repeat, here or in practice rounds, until the pool runs out.</p>
 
     <div id="resumeBox" class="alert alert-info py-2 d-none"></div>
 
@@ -159,8 +159,8 @@ ${kshsaaNav('/kshsaa-play', 1200)}
         <input class="form-check-input cat" type="checkbox" id="cat-${i}" value="${c}"${c === 'World Language' || EXTRA_CATEGORIES.includes(c) ? '' : ' checked'}>
         <label class="form-check-label" for="cat-${i}">${c}</label></div>`).join('')}
     </div>
-    <div class="small text-secondary">World Language questions go up on the scoreboard instead of being read aloud.
-      Sports and Pop Culture come from qbreader.org.</div>
+    <div class="small text-secondary">Games mix the categories like a KSHSAA round. World Language questions go up on
+      the scoreboard instead of being read aloud. Sports and Pop Culture come from qbreader.org.</div>
 
     <button type="button" class="btn btn-primary mt-4" id="start">Get questions &amp; set up the game</button>
     <span class="ms-2 small" id="status"></span>

@@ -151,8 +151,8 @@ redeploy.
 | File | Page |
 | --- | --- |
 | `routes/kshsaa-play.js` | The reader: KSHSAA or NAQT rounds in MODAQ, plus a timer bar, the World Language full-screen display, Replace question, the scoreboard window feed, lineup reuse, next round with the same teams, and save-once stats export |
-| `routes/kshsaa-round.js` | Builds a 16-question round from MongoDB at a level, never repeating a question before its pool runs out or an answer within the round, and the reader's replacement questions (`/kshsaa-round/replacement`); exports the shared `levelControls()` markup, and re-exports `CATEGORY_BY_QUESTION`, `CATEGORIES`, and `LEVELS` from `server/kshsaa/round-shape.js` |
-| `client/kshsaa/same-answer.js` | Whether two answer lines name the same thing, so no answer comes up twice in a round. Round building runs it in Node and NAQT rounds in the browser, so it imports nothing |
+| `routes/kshsaa-round.js` | Builds a 16-question round from MongoDB at a level, never repeating a question before its pool runs out or an answer within the round, the reader's replacement questions (`/kshsaa-round/replacement`), and what arcade games have read (`/kshsaa-round/heard`); exports the shared `levelControls()` markup, and re-exports `CATEGORY_BY_QUESTION`, `CATEGORIES`, and `LEVELS` from `server/kshsaa/round-shape.js` |
+| `client/kshsaa/same-answer.js` | Whether two answer lines name the same thing, so no answer comes up twice in a round, or soon again in the arcade. Round building runs it in Node, and NAQT rounds and the arcade in the browser, so it imports nothing |
 | `routes/kshsaa-stats.js` | Password-gated stats: sign-in for every KSHSAA page, upload, rosters and squads, lineups, month and level filters, players table, the game editor, the read-only export |
 | `routes/kshsaa-insights.js` | Insights: team builder, player focus report, question difficulty, how hard each tournament played, schools we've played, where we lose questions at tournaments (numbers from `server/kshsaa/insights.js`) |
 | `server/kshsaa/page-cache.js` | Keeps what the Overview, Insights, and Tournaments tabs worked out until a POST changes the data (`pageCache` in `kshsaa-stats.js`) |
@@ -285,8 +285,9 @@ add to it when a re-import brings in more.
 
 Rounds avoid repeats through `kshsaa_question_usage` (one document per question
 used, keyed by the tossup id as a string): unread questions first, then the ones
-read longest ago. A question counts as used as soon as a round is generated, and
-builds run one at a time so simultaneous rooms cannot draw the same question.
+read longest ago. A question counts as used as soon as a round is generated, or
+when it comes up in an Octopus Arcade game, and builds run one at a time so
+simultaneous rooms cannot draw the same question.
 `import-kshsaa.js` re-creates tossup ids, so re-running it resets this history.
 
 No answer comes up twice in a round either, even from two different questions.
@@ -297,9 +298,8 @@ answer. It reads a line up to its square brackets or a parenthesis of
 alternatives ("(accept ...)", "(prompt on ...)"); other parentheses are part
 of the answer, and World Language's "Translation:" label is not. It also counts
 "Kansas" and "Kansas City" as one, which only costs a pick. Rounds, practice
-sets (so the arcade's questions from them), replacements, and NAQT rounds all
-use it; a bonus's own parts are not checked against each other. An empty
-answer matches nothing.
+sets, replacements, NAQT rounds, and arcade games all use it; a bonus's own
+parts are not checked against each other. An empty answer matches nothing.
 
 The reader's "Replace question" throws out the question on screen and reads
 another of its category in its place, at the same number, for when a question
@@ -417,10 +417,30 @@ in `modes/index.js`. Its `correct` and `wrong` change the teams only through
 Games live in this browser only: `localStorage` by game id, with the tab's own
 game in `sessionStorage`. A refresh or a closed tab leaves the game paused with
 its clocks stopped. The projector shows the game through the scoreboard window
-(below). Questions come from `/kshsaa-round/generate` with `drill` repeated once
-per category (`count` is per category). Like practice sets they are not counted
-as read, and arcade games are never saved to stats. Never call it with no
-KSHSAA category in the drill: it then reads a whole round, which does count.
+(below). Arcade games are never saved to stats. Questions come from
+`/kshsaa-round/generate` with `drill` repeated once per category (`count` is per
+category). Never call it with no KSHSAA category in the drill: it then reads a
+whole round, which counts as read.
+
+A game draws more questions than it reads, so drawing one counts nothing. The
+console reports each question as it comes up (`heardIn` in `engine.js`, skipped
+and thrown-out ones too) to `POST /kshsaa-round/heard`, which counts it in
+`kshsaa_question_usage`, so no game or round reads it again while others are
+unread. Each game's reported ids are in `localStorage`
+(`kshsaa-arcade-told:<id>`), apart from the game, which only the tab running it
+may write. Whatever did not get through goes with the next event, when the page
+opens, or before the next game is picked.
+
+`pickQuestions` mixes the categories by `SHARES`, the proportions of a KSHSAA
+round. An even split would run through the small pools (Beginner math, Year in
+Review) long before the others. When a category has nothing new left the others
+fill in, and only once nothing is new does a game repeat questions (`heard`):
+last, and with a note to the moderator.
+
+It also puts off any answer this browser's games heard in the last week, from a
+different question too: at Beginner length, two questions with one answer are
+nearly the same question. Math is exempt, since its answers are mostly numbers.
+Practice rounds check only the answers within the round.
 
 Sports and Pop Culture (`EXTRA_CATEGORIES` in `qbreader.js`) are arcade-only
 categories, and Quizbowl reads every category, straight from qbreader.org's
@@ -428,9 +448,16 @@ public API in the browser (it allows any site, 20 requests a second): standard
 sets only, at difficulty 1, 2, or 3 for Beginner, JV, or Varsity, with Sports
 and Pop Culture from the last eight years and Year in Review from the last
 two. The other modes cut Sports and Pop Culture to the level's length with
-`questionForLevel` in `giveaway.js`, the same cut the imports use. Nothing from
-qbreader.org is stored in the database, so it needs the internet at practice
-and never counts as read.
+`questionForLevel` in `giveaway.js`, the same cut the imports use. The Beginner
+and JV sets have only a few dozen Sports questions, so once those have been
+heard, harder ones are cut to the game's level (`FROM_LEVELS`).
+
+These questions are not stored here, so they need the internet at practice.
+Only the ids games have read are, as `qb-<id>` in `kshsaa_settings`
+`arcadeHeard` (the latest 5,000, since anyone can post to it). Many of the whole
+tossups Quizbowl reads are also here cut short, linked by `source_tossup_id`
+(`QB Converted` has none): hearing either version counts for both.
+`GET /kshsaa-round/heard` lists every qbreader.org id to leave out.
 
 Quizbowl is scored as NAQT scores it: 15 for a power (before the `(*)`), 10
 after, −5 for a neg (a wrong answer that interrupted), 0 for a wrong answer

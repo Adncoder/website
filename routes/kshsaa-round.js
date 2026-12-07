@@ -27,9 +27,17 @@ export { CATEGORIES, CATEGORY_BY_QUESTION, LEVELS };
 
 const router = Router();
 
-// One document per question that has been put in a round: { _id: tossup id as a
-// string, lastUsed, count }. Round building reads it to avoid repeats.
+// One document per question that has been put in a round or come up in an
+// arcade game: { _id: tossup id as a string, lastUsed, count }. Round building
+// reads it to avoid repeats.
 const usage = qbreader.collection('kshsaa_question_usage');
+// { _id: 'arcadeHeard', ids }: what arcade games read straight from
+// qbreader.org, as 'qb-' and its id there, oldest first. Anyone can post to
+// it, so it keeps only the latest.
+const settings = qbreader.collection('kshsaa_settings');
+const OUTSIDE_KEPT = 5000;
+// more than any one game has, bonuses included
+const MOST_HEARD = 500;
 
 // A World Language question is the same expression written in all three
 // languages, so its text always names all three. 43 of the 653 questions tagged
@@ -258,6 +266,18 @@ function oneAtATime (task) {
   return run;
 }
 
+/**
+ * Counts questions as read, so nothing picks them again while others are unread.
+ * @param {string[]} ids
+ */
+async function countAsRead (ids) {
+  if (!ids.length) { return; }
+  const now = new Date();
+  await usage.bulkWrite(ids.map(id => ({
+    updateOne: { filter: { _id: id }, update: { $set: { lastUsed: now }, $inc: { count: 1 } }, upsert: true }
+  })));
+}
+
 // what each slot's candidates need for picking, beyond their id: the answer,
 // so no answer comes up twice in a round, and whatever their tier is read from
 const projectionFor = label => ({
@@ -288,15 +308,16 @@ const tieredSlots = (level, mathTiers) => ({
  * @param {{labels: string[], count: number}} [options.drill] - a practice set
  *   instead of a round: count questions of each category in labels (one for a
  *   study set, several for the Octopus Arcade). Practice sets are not counted
- *   as read, so studying and fun rounds never use up the questions rounds draw on.
+ *   as read, so studying never uses up the questions rounds draw on; the
+ *   arcade counts its own as they come up (POST /heard).
  * @param {{label: string, ids: string[]}} [options.replace] - one question for
  *   the slot `label` of a round being read, to take the place of a question
  *   thrown out: never one of `ids` (the round's questions, the thrown-out ones
  *   included), and sharing no answer with them. Counted as read, as the
  *   round's own were.
  * @returns {Promise<{round: object[], short: string[], notes: string[]}>} the
- * round, a label for each category the archive could not fill, and anything
- * else worth telling the moderator
+ * round (`heard` on a question already read before), a label for each category
+ * the archive could not fill, and anything else worth telling the moderator
  */
 async function buildRound ({ level, math, drill, replace }) {
   const { pools } = LEVELS[level];
@@ -394,18 +415,14 @@ async function buildRound ({ level, math, drill, replace }) {
       question: (secs && !tagged ? `[${secs} sec] ` : '') + (generated ? fixOrdinals(d.question) : d.question),
       answer: generated ? fixOrdinals(d.answer) : d.answer,
       source: `${d.set?.name ?? '?'} ${d.packet?.name ?? ''}`.trim(),
-      ...tierOf(label, d)
+      ...tierOf(label, d),
+      ...(lastUsed.has(String(id)) ? { heard: true } : {})
     };
   });
 
   // counted as read the moment the round exists: a second room generating a
   // minute later must not get the same questions
-  if (round.length && !drill) {
-    const now = new Date();
-    await usage.bulkWrite(round.map(q => ({
-      updateOne: { filter: { _id: q.id }, update: { $set: { lastUsed: now }, $inc: { count: 1 } }, upsert: true }
-    })));
-  }
+  if (!drill) { await countAsRead(round.map(q => q.id)); }
   return { round, short, notes };
 }
 
@@ -449,6 +466,57 @@ router.get('/replacement', async (req, res) => {
     res.json({ question: round[0], notes });
   } catch (e) {
     console.error('kshsaa-round replacement error', e);
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+// The Octopus Arcade's questions as they come up, so no game or round reads
+// them again while others are unread. `ids` are tossup ids, or 'qb-' and an id
+// on qbreader.org for one the arcade read straight from there.
+router.post('/heard', async (req, res) => {
+  const ids = [].concat(req.body?.ids ?? []).map(String).slice(0, MOST_HEARD);
+  const here = ids.filter(id => /^[0-9a-f]{24}$/i.test(id));
+  const outside = ids.filter(id => /^qb-[0-9a-f]{24}$/i.test(id));
+  if (!here.length && !outside.length) {
+    return res.status(400).json({ error: 'ids must list the questions read' });
+  }
+  const which = [];
+  if (here.length) { which.push({ _id: { $in: here.map(id => new ObjectId(id)) } }); }
+  // a whole tossup ends with the lines the imports cut from it, so whoever
+  // heard it has heard the short version this site holds
+  if (outside.length) { which.push({ source_tossup_id: { $in: outside.map(id => id.slice(3)) } }); }
+  try {
+    const known = await tossups.find({ kshsaaImport: true, $or: which }, { projection: { _id: 1 } }).toArray();
+    await oneAtATime(() => countAsRead(known.map(d => String(d._id))));
+    if (outside.length) {
+      await settings.updateOne(
+        { _id: 'arcadeHeard' },
+        { $push: { ids: { $each: outside, $slice: -OUTSIDE_KEPT } } },
+        { upsert: true }
+      );
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('kshsaa-round heard error', e);
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+// The qbreader.org questions the arcade should not read: those its games have
+// read, and those a round has read in their short version.
+router.get('/heard', async (req, res) => {
+  try {
+    const [read, arcade] = await Promise.all([
+      usage.find({}, { projection: { _id: 1 } }).toArray(),
+      settings.findOne({ _id: 'arcadeHeard' })
+    ]);
+    const cut = await tossups.find(
+      { _id: { $in: read.map(u => new ObjectId(u._id)) }, source_tossup_id: { $ne: null } },
+      { projection: { source_tossup_id: 1 } }
+    ).toArray();
+    res.json({ ids: [...new Set((arcade?.ids ?? []).concat(cut.map(d => 'qb-' + d.source_tossup_id)))] });
+  } catch (e) {
+    console.error('kshsaa-round heard error', e);
     res.status(500).json({ error: String(e) });
   }
 });

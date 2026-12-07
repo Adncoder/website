@@ -7,9 +7,9 @@
 import { MODES } from './modes/index.js';
 import { MODIFIERS } from './modifiers.js';
 import {
-  ArcadeError, MAX_TEAMS, act, answerLimit, eligibleTeams, newGame, replay, standings, whyNoBuzz, winners
+  ArcadeError, MAX_TEAMS, act, answerLimit, eligibleTeams, heardIn, newGame, replay, standings, whyNoBuzz, winners
 } from './engine.js';
-import { perCategory, pickQuestions, questionsUrl } from './questions.js';
+import { heardNotes, perCategory, pickQuestions, questionsUrl } from './questions.js';
 import { EXTRA_CATEGORIES, fetchQbreader, fromQbreader, withBonuses } from './qbreader.js';
 import { addTime, clockLeft, formatClock, newClock, startClock, stopClock } from './clock.js';
 import * as store from './store.js';
@@ -30,6 +30,9 @@ const AUTO_NEXT_MS = 1500;
 const BONUS_SECONDS = 5;
 const POWER_MARK = '(*)';
 const MORE_QUESTIONS = 10;
+// Longest wait for the site to take a report of what came up. It sleeps when
+// idle and needs about a minute to wake, and the next game's pick waits on this.
+const TELL_MS = 90000;
 const COMING_UP = '<span class="small text-secondary">Next question coming up...</span>';
 const OVER_TEXT = {
   'last-standing': 'Last team standing.',
@@ -49,6 +52,9 @@ let autoNext = null;
 let toastTimer = null;
 let lineups = [];
 const adjusting = new Set();
+// by game id: what the site knows its teams heard, and the report on its way there
+const told = new Map();
+const telling = new Map();
 
 // ---------- setup ----------
 
@@ -264,12 +270,30 @@ const newId = () => window.crypto && window.crypto.randomUUID
   ? window.crypto.randomUUID()
   : Date.now().toString(36) + Math.random().toString(36).slice(2);
 
-/** A practice set from the round builder, for the categories this site has. */
+/**
+ * A practice set from the round builder, for the categories this site has. Its
+ * notes are left out: they count every question asked for, and a game uses
+ * about half of them.
+ */
 async function fromRoundBuilder (config, categories, count) {
   const r = await fetch(questionsUrl({ level: config.level, math: config.math, categories, count }));
   const data = await r.json().catch(() => ({}));
   if (!r.ok || data.error) throw new Error('Could not get questions: ' + (data.error || 'the server answered ' + r.status));
-  return data;
+  return data.round;
+}
+
+/** The qbreader.org questions the team has heard. A game can start without knowing. */
+async function heardOutside () {
+  const data = await fetch('/kshsaa-round/heard').then(r => r.json()).catch(() => ({}));
+  return new Set(data.ids);
+}
+
+/** What this browser's games heard in the last week, and all of the one being played. */
+function heardLately () {
+  return store.savedGames().filter(g => g.version === 1).flatMap(g => {
+    const ids = new Set(heardIn(g));
+    return g.questions.filter(q => ids.has(q.id) || (GAME && GAME.id === g.id));
+  });
 }
 
 /**
@@ -284,18 +308,22 @@ async function fetchQuestions (modeId, config, wanted, exclude = []) {
   const mode = MODES[modeId];
   const short = Boolean(mode.shortQuestions);
   const categories = categoriesFor(mode, config.categories);
-  const count = perCategory(wanted + exclude.length, categories.length, short);
+  const count = perCategory(wanted + exclude.length, categories, short);
   const outside = mode.quizbowl ? categories : categories.filter(c => EXTRA_CATEGORIES.includes(c));
   const here = categories.filter(c => !outside.includes(c));
+  await catchUp();
   const [site, qbreader] = await Promise.all([
     // the round builder reads a whole round when no drill names a category of its own
-    here.length ? fromRoundBuilder(config, here, count) : {},
-    outside.length ? fetchQbreader({ labels: outside, level: config.level, each: count, whole: Boolean(mode.quizbowl) }) : {}
+    here.length ? fromRoundBuilder(config, here, count) : [],
+    outside.length
+      ? heardOutside().then(heard =>
+        fetchQbreader({ labels: outside, level: config.level, each: count, whole: Boolean(mode.quizbowl), heard }))
+      : { tossups: [], bonuses: [] }
   ]);
-  const round = (site.round || []).concat(qbreader.tossups || []);
+  const picked = pickQuestions(site.concat(qbreader.tossups), { wanted, short, exclude, recent: heardLately() });
   // bonuses go to the tossups picked, so none is spent on one left out
-  const questions = withBonuses(pickQuestions(round, { wanted, short, exclude }), qbreader.bonuses || []);
-  return { questions, notes: site.notes || [] };
+  const questions = withBonuses(picked, qbreader.bonuses);
+  return { questions, notes: heardNotes(questions) };
 }
 
 async function startGame () {
@@ -394,6 +422,47 @@ function save () {
   $('saveWarn').classList.toggle('d-none', store.saveGame(GAME));
 }
 
+/**
+ * Tells the site what a game's teams have heard, so no game or round reads it
+ * again while there are others. One report goes out at a time, and whatever
+ * comes up meanwhile goes right after it. One that does not get through goes
+ * again the next time something happens in the game.
+ */
+function tellHeard (game) {
+  if (!telling.has(game.id)) telling.set(game.id, reportHeard(game).finally(() => telling.delete(game.id)));
+  return telling.get(game.id);
+}
+
+async function reportHeard (game) {
+  if (!told.has(game.id)) told.set(game.id, new Set(store.loadTold(game.id)));
+  const known = told.get(game.id);
+  try {
+    for (;;) {
+      // the game goes on while a report is out
+      const latest = GAME && GAME.id === game.id ? GAME : store.loadGame(game.id) || game;
+      const ids = heardIn(latest).filter(id => !known.has(id));
+      if (!ids.length) return;
+      const r = await fetch('/kshsaa-round/heard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+        keepalive: true,
+        signal: AbortSignal.timeout(TELL_MS)
+      });
+      if (!r.ok) return;
+      ids.forEach(id => known.add(id));
+      store.saveTold(game.id, [...known]);
+    }
+  } catch (e) {
+    // offline, or the site took too long to wake
+  }
+}
+
+/** Reports whatever this browser's games have not yet: when the page opens, and before any pick. */
+async function catchUp () {
+  for (const game of store.savedGames().filter(g => g.version === 1)) await tellHeard(game);
+}
+
 /** After anything changes: rebuild the state, follow it with the clocks, save, draw. */
 function changed () {
   STATE = replay(GAME);
@@ -411,6 +480,7 @@ function changed () {
   syncClocks();
   planAutoNext();
   save();
+  tellHeard(GAME);
   render();
 }
 
@@ -537,8 +607,11 @@ function toggleProjection () {
 async function moreQuestions () {
   toast('Getting more questions...');
   try {
-    const { questions } = await fetchQuestions(GAME.mode, GAME.config, MORE_QUESTIONS, GAME.questions.map(q => q.id));
-    if (dispatch({ type: 'more', questions })) toast(questions.length + ' more questions added.');
+    const { questions, notes } = await fetchQuestions(GAME.mode, GAME.config, MORE_QUESTIONS, GAME.questions.map(q => q.id));
+    if (!dispatch({ type: 'more', questions })) return;
+    // the notes on the questions the game began with no longer hold
+    $('notes').innerHTML = '';
+    toast([questions.length + ' more questions added.', ...notes].join(' '));
   } catch (e) {
     toast(e.message);
   }
@@ -636,7 +709,7 @@ function render () {
   $('gMode').textContent = mode.name;
   $('gProgress').textContent = (mode.quizbowl ? 'Tossup ' : 'Question ') + (STATE.q + 1) + ' of ' + GAME.questions.length +
     (mode.lives ? ' · ' + alive + (alive === 1 ? ' team' : ' teams') + ' left' : '');
-  $('qMeta').textContent = q.category + (q.tier ? ' · ' + q.tier : '');
+  $('qMeta').textContent = q.category + (q.tier ? ' · ' + q.tier : '') + (q.heard ? ' · read before' : '');
   $('qSource').textContent = q.source || '';
   drawQuestionText(q.question);
   $('qText').classList.toggle('d-none', Boolean(STATE.bonus));
@@ -898,6 +971,7 @@ const savedSetup = store.loadSetup();
 applySetup(savedSetup || {});
 if (!savedSetup) modeChanged(true);
 loadLineups();
+catchUp();
 const mine = store.myGameId() ? store.loadGame(store.myGameId()) : null;
 if (mine && mine.version === 1 && MODES[mine.mode]) openGame(settle(mine));
 else renderResume();

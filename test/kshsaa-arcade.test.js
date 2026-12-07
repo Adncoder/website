@@ -3,11 +3,12 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ArcadeError, act, newGame, replay, standings, whyNoBuzz, winners } from '../client/kshsaa/arcade/engine.js';
+import { ArcadeError, act, heardIn, newGame, replay, standings, whyNoBuzz, winners } from '../client/kshsaa/arcade/engine.js';
 import { MODES } from '../client/kshsaa/arcade/modes/index.js';
-import { pickQuestions, questionsUrl, secondsFor } from '../client/kshsaa/arcade/questions.js';
-import { fromBonus, fromQbreader, fromTossup, qbreaderUrl, withBonuses } from '../client/kshsaa/arcade/qbreader.js';
+import { SHARES, heardNotes, perCategory, pickQuestions, questionsUrl, secondsFor } from '../client/kshsaa/arcade/questions.js';
+import { EXTRA_CATEGORIES, fetchQbreader, fromBonus, fromQbreader, fromTossup, qbreaderUrl, withBonuses } from '../client/kshsaa/arcade/qbreader.js';
 import { addTime, clockLeft, formatClock, newClock, startClock, stopClock } from '../client/kshsaa/arcade/clock.js';
+import { ROUND_SHAPE } from '../server/kshsaa/round-shape.js';
 
 const QUESTIONS = Array.from({ length: 12 }, (x, i) => ({
   id: 'q' + i, category: 'Science/Health', question: 'Question ' + i, answer: 'Answer ' + i
@@ -242,6 +243,167 @@ describe('questions from qbreader.org', () => {
     assert.equal(pickQuestions(paired, { wanted: 3 }).filter(q => q.bonus).length, 2, 'picking keeps the bonuses');
     assert.equal(withBonuses(pickQuestions(paired, { wanted: 3 }), [b('b3', 'Sports')]).filter(q => q.bonus).length, 3,
       'and a tossup without one can be given one');
+  });
+
+  it('keeps math out of science, bonuses too', () => {
+    const b = { _id: 'm', alternate_subcategory: 'Math', parts_sanitized: ['a', 'b', 'c'], answers_sanitized: ['1', '2', '3'] };
+    assert.equal(fromBonus(b, 'Science/Health'), null);
+    assert.equal(fromBonus(b, 'Mathematics').id, 'qb-m');
+  });
+
+  describe('once some have been heard', () => {
+    // stands in for qbreader.org: `sets` has the tossups and bonuses of each difficulty
+    async function ask (sets, options) {
+      const asked = [];
+      const real = globalThis.fetch;
+      globalThis.fetch = async address => {
+        const url = new URL(address);
+        const kind = url.pathname === '/api/random-bonus' ? 'bonuses' : 'tossups';
+        const difficulty = url.searchParams.get('difficulties');
+        asked.push(kind + ' ' + difficulty);
+        const list = (sets[difficulty]?.[kind] || []).slice(0, Number(url.searchParams.get('number')));
+        return { status: list.length ? 200 : 404, ok: list.length > 0, json: async () => ({ [kind]: list }) };
+      };
+      try {
+        return { ...await fetchQbreader(options), asked };
+      } finally {
+        globalThis.fetch = real;
+      }
+    }
+    const tossups = (prefix, n) => Array.from({ length: n }, (x, i) => ({
+      _id: prefix + i, question_sanitized: 'An early clue. For 10 points, name this sport played by team ' + prefix + i + '.', answer_sanitized: prefix + i
+    }));
+    const bonuses = (prefix, n) => Array.from({ length: n }, (x, i) => ({
+      _id: prefix + i, parts_sanitized: ['a', 'b', 'c'], answers_sanitized: ['1', '2', '3']
+    }));
+    const ids = list => list.map(q => q.id);
+
+    it('skips them, and moves Sports up a level only once its own run out', async () => {
+      const sets = { 1: { tossups: tossups('easy', 5) }, 2: { tossups: tossups('jv', 5) }, 3: { tossups: tossups('hard', 5) } };
+      const options = { labels: ['Sports'], level: 'beginner', each: 4, whole: false };
+      const first = await ask(sets, options);
+      assert.deepEqual(ids(first.tossups), ['qb-easy0', 'qb-easy1', 'qb-easy2', 'qb-easy3']);
+      assert.deepEqual(first.asked, ['tossups 1'], 'enough at its own level');
+
+      const second = await ask(sets, { ...options, heard: new Set(ids(first.tossups)) });
+      assert.deepEqual(ids(second.tossups), ['qb-easy4', 'qb-jv0', 'qb-jv1', 'qb-jv2'], 'its own level first');
+      assert.equal(second.tossups[1].question, 'Name this sport played by team jv0.', 'cut as short as the game is');
+
+      const everything = Object.values(sets).flatMap(s => s.tossups.map(t => 'qb-' + t._id));
+      const last = await ask(sets, { ...options, heard: new Set(everything) });
+      assert.equal(last.tossups.length, 4);
+      assert.ok(last.tossups.every(q => q.heard), 'with nothing new anywhere, it says these were heard');
+    });
+
+    it('keeps Quizbowl at its own level, with bonuses no one has heard', async () => {
+      const sets = { 1: { tossups: tossups('t', 9), bonuses: bonuses('b', 9) }, 2: { tossups: tossups('jv', 9) } };
+      const { tossups: got, bonuses: extra, asked } = await ask(sets, {
+        labels: ['Fine Arts'], level: 'beginner', each: 3, whole: true, heard: new Set(['qb-t0', 'qb-b0', 'qb-b1'])
+      });
+      assert.deepEqual(ids(got), ['qb-t1', 'qb-t2', 'qb-t3']);
+      assert.deepEqual(ids(extra), ['qb-b2', 'qb-b3', 'qb-b4']);
+      assert.deepEqual(asked, ['tossups 1', 'bonuses 1']);
+    });
+  });
+});
+
+describe('what the teams have heard', () => {
+  it('is every question that came up once play started', () => {
+    const ready = { ...start('last-team-standing'), started: false };
+    assert.deepEqual(heardIn(ready), [], 'a game set up and never played uses up nothing');
+    let g = start('last-team-standing');
+    assert.deepEqual(heardIn(g), ['q0']);
+    g = play(g, buzz(0), 'correct', 'next', 'next', buzz(1), 'throwout');
+    assert.deepEqual(heardIn(g), ['q0', 'q1', 'q2', 'q3'], 'skipped and thrown-out ones too');
+    assert.deepEqual(heardIn(JSON.parse(JSON.stringify(g))), heardIn(g), 'and the same from a saved game');
+  });
+
+  it('is a bonus only if it was played', () => {
+    const questions = QUESTIONS.slice(0, 3).map((q, i) => ({
+      ...q, bonus: { id: 'b' + i, category: q.category, leadin: 'L', parts: ['a', 'b', 'c'], answers: ['1', '2', '3'], source: '' }
+    }));
+    const part = { type: 'part', right: true };
+    const g = play(start('quizbowl', {}, { questions }), 'next', buzz(2), 'correct', part, part, part, 'next');
+    assert.deepEqual(heardIn(g), ['q0', 'q1', 'b1', 'q2']);
+  });
+});
+
+describe('picking a game', () => {
+  const ROUND = ['Language Arts', 'Science/Health', 'Social Studies', 'Mathematics', 'Fine Arts', 'Year in Review'];
+  // n questions alike but for their answers, told apart by what sets them off from the plain ones
+  const some = (category, n, more = {}) => Array.from({ length: n }, (x, i) => {
+    const id = [category, ...Object.keys(more), i].join(' ');
+    return { id, category, question: 'Name this.', answer: id.replace(/\W/g, ''), ...more };
+  });
+  const tally = questions => questions.reduce((t, q) => ({ ...t, [q.category]: (t[q.category] || 0) + 1 }), {});
+
+  it('shares a game out like a KSHSAA round', () => {
+    for (const [label, count] of ROUND_SHAPE) assert.equal(SHARES[label], count, label);
+    for (const label of EXTRA_CATEGORIES) assert.ok(SHARES[label], label);
+    const offered = ROUND.flatMap(c => some(c, perCategory(40, ROUND, false)));
+    assert.deepEqual(tally(pickQuestions(offered, { wanted: 40 })), {
+      'Language Arts': 8, 'Science/Health': 8, 'Social Studies': 8, Mathematics: 8, 'Fine Arts': 5, 'Year in Review': 3
+    });
+  });
+
+  it('fills in from the other categories before reading anything twice', () => {
+    const offered = ROUND.flatMap(c => c === 'Year in Review'
+      ? some(c, 1).concat(some(c, 15, { heard: true }))
+      : c === 'Mathematics' ? some(c, 16, { heard: true }) : some(c, 16));
+    const picked = pickQuestions(offered, { wanted: 40 });
+    assert.equal(picked.length, 40);
+    assert.equal(picked.filter(q => q.heard).length, 0);
+    assert.deepEqual(tally(picked), {
+      'Language Arts': 11, 'Science/Health': 11, 'Social Studies': 10, 'Fine Arts': 7, 'Year in Review': 1
+    });
+  });
+
+  it('reads what was heard before only when nothing new is left, and last', () => {
+    const offered = some('Mathematics', 3, { heard: true }).concat(some('Fine Arts', 2));
+    assert.deepEqual(pickQuestions(offered, { wanted: 4 }).map(q => Boolean(q.heard)), [false, false, true, true]);
+  });
+
+  it('puts off an answer heard lately, or already in the game, except in math', () => {
+    const offered = [
+      { id: 'istanbul', category: 'Social Studies', question: 'Name this capital of the Byzantine Empire.', answer: 'Constantinople [accept Byzantium]' },
+      { id: 'tokyo', category: 'Social Studies', question: 'Name this capital of Japan.', answer: 'Tokyo' },
+      { id: 'sum', category: 'Mathematics', question: 'What is 2 plus 4?', answer: '6' },
+      { id: 'edo', category: 'Social Studies', question: 'Edo was renamed what?', answer: 'Tokyo, Japan' }
+    ];
+    const recent = [
+      { category: 'Social Studies', answer: 'Constantinople (do not accept Istanbul)' },
+      { category: 'Mathematics', answer: '6' }
+    ];
+    const ids = wanted => pickQuestions(offered, { wanted, recent }).map(q => q.id);
+    assert.deepEqual(ids(2).sort(), ['sum', 'tokyo']);
+    assert.deepEqual(ids(4).slice(2).sort(), ['edo', 'istanbul'], 'they still come in when nothing else is left');
+  });
+
+  it('tells the moderator how many it repeats', () => {
+    const note = (fresh, heard) => heardNotes(some('Fine Arts', fresh).concat(some('Fine Arts', heard, { heard: true })));
+    assert.deepEqual(note(5, 0), []);
+    assert.match(note(4, 1)[0], /^The last question has been read before/);
+    assert.match(note(3, 2)[0], /^The last 2 questions have been read before/);
+    assert.match(note(0, 5)[0], /^All 5 questions have been read before/);
+  });
+
+  it('takes each category in the order given, the level\'s own questions first', () => {
+    const picked = pickQuestions(some('Fine Arts', 9), { wanted: 3 });
+    assert.deepEqual(picked.map(q => q.id).sort(), ['Fine Arts 0', 'Fine Arts 1', 'Fine Arts 2']);
+  });
+
+  it('keeps Lightning Round in proportion, short ones first and without the timed math', () => {
+    // Year in Review has plenty of short ones, and the rest only two each
+    const offered = ROUND.flatMap(c => {
+      if (c === 'Mathematics') return some(c, 30, { question: '[30 sec] Add these.' });
+      if (c === 'Year in Review') return some(c, 30);
+      return some(c, 28, { question: 'word '.repeat(45) }).concat(some(c, 2));
+    });
+    const picked = pickQuestions(offered, { wanted: 48, short: true });
+    assert.deepEqual(tally(picked), {
+      'Language Arts': 12, 'Science/Health': 12, 'Social Studies': 12, 'Fine Arts': 8, 'Year in Review': 4
+    });
+    assert.equal(picked.filter(q => q.question === 'Name this.').length, 4 * 2 + 4, 'every short one it could take');
   });
 });
 
