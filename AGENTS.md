@@ -157,7 +157,8 @@ redeploy.
 | `routes/kshsaa-insights.js` | Insights: team builder, player focus report, question difficulty, how hard each tournament played, schools we've played, where we lose questions at tournaments (numbers from `server/kshsaa/insights.js`) |
 | `server/kshsaa/page-cache.js` | Keeps what the Overview, Insights, and Tournaments tabs worked out until a POST changes the data (`pageCache` in `kshsaa-stats.js`) |
 | `routes/kshsaa-questions.js` | Question bank: review, approve, reject, add |
-| `routes/kshsaa-tournaments.js` | Tournaments: printable scoresheet, entry grid for typing a sheet in afterwards, season table. The checks on a typed-in sheet are `server/kshsaa/tournament-game.js` |
+| `routes/kshsaa-tournaments.js` | Tournaments: printable scoresheet, entry grid for typing a sheet in afterwards, season table, and the link the coach's points leaderboard reads (`/points.csv`). The checks on a typed-in sheet are `server/kshsaa/tournament-game.js` |
+| `server/kshsaa/points-sheet.js` | The points leaderboard's CSV: each player's points at each tournament of a school year, the column headings, and the formula that goes in the sheet |
 | `routes/kshsaa-spanish.js` | Spanish practice |
 | `routes/kshsaa-math.js`, `client/kshsaa-math/` | Math practice (`/kshsaa-math/`): a static page like Spanish practice, with physics as its own mode. `skills.js` lists every drill (one file per topic in `drills/`), `exact.js` reads and marks typed answers, `formulas.js` is the formula sheet and its flashcards, `anzan.js` makes flash anzan runs, `progress.js` keeps progress in the browser |
 | `routes/kshsaa-names.js`, `client/kshsaa-names/` | The name game (`/kshsaa-names/`): a static page like Math practice. `vocab.js` holds the subjects, fields, nationalities, and movements and reads Wikidata descriptions into them, `game.js` is the rules (who fits, typed names, points, rounds), `people.js` is the built list of people, `fixes.js` hand fixes laid over it, `app.js` the page |
@@ -171,7 +172,7 @@ redeploy.
 | `client/kshsaa/arcade/` | The arcade game itself, as browser ES modules: `engine.js` (rules every mode shares), `modes/` (one file per game mode), `modifiers.js` (power-ups), `console.js` (moderator), `board-view.js` (the game on the scoreboard window), `store.js`, `clock.js`, `questions.js`, `qbreader.js` (questions straight from qbreader.org) |
 | `routes/kshsaa-scoreboard.js` | The scoreboard window (`/kshsaa-scoreboard`), a second screen for the projector. Serves the page only |
 | `client/kshsaa/second-screen.js`, `client/kshsaa/scoreboard/` | How a reader or arcade tab tells its scoreboard window what to show, and the window itself: `page.js` (follows the tab), `match.js` (a normal round), `tiles.js` (shared drawing) |
-| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the room model, Insights' tournament tables, the page cache, every math drill, and the name game (its rules and the built list of people) under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
+| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the points leaderboard, the room model, Insights' tournament tables, the page cache, every math drill, and the name game (its rules and the built list of people) under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
 | `server/kshsaa/math-tier.js` | Sorts a math question into basic / intermediate / advanced from its wording and time limit, and tells computation from theory |
 | `server/kshsaa/language-tier.js` | Sorts a World Language question into the same three tiers from its Spanish sentence |
 | `server/kshsaa/split-answers.js` | Repairs one archive record the packet parser broke: takes the answer back out of the question text, splits questions run together, and drops page headers, footers, and page numbers. The repair tool and `import-kshsaa.js` share it |
@@ -884,8 +885,10 @@ everyone who used the old one.
 `GET /kshsaa-stats/export` returns every game, the roster, the squads, and a
 summary of the question pools. It answers a stats session or
 `Authorization: Bearer $STATS_EXPORT_TOKEN`, and is off when that variable is
-unset. Squads live in `kshsaa_settings` (`_id: 'squads'`), edited on the Roster
-tab, strongest first: the team builder fills them in that order.
+unset. The points leaderboard's `/kshsaa-tournaments/points.csv` takes neither
+password, only the key in its link (see Tournaments). Squads live in
+`kshsaa_settings` (`_id: 'squads'`), edited on the Roster tab, strongest first:
+the team builder fills them in that order.
 
 That document is a squad plan (`server/kshsaa/squad-plan.js`): `list` (squads
 and pools, in order), `pools`, and `spots` (`{ squad: [{ count, from: [pool] }] }`).
@@ -989,8 +992,9 @@ when no sheet against it kept their side.
 subject, who got each question: us, them, or nobody. It uses only sheets that
 kept both sides, so no chairs and no unrecorded ones.
 
-The Overview, Insights, and Tournaments tabs, and the player-name list, keep
-what their data request worked out (`pageCache`, `server/kshsaa/page-cache.js`).
+The Overview, Insights, and Tournaments tabs, the player-name list, and the
+points leaderboard's CSV keep what their data request worked out (`pageCache`,
+`server/kshsaa/page-cache.js`).
 A kept result lasts until any POST to the stats, tournaments, or question bank
 routes finishes, or an hour passes. Each POST bumps a counter on this server
 and one in `kshsaa_settings` (`dataVersion`), so the backup site sees changes
@@ -1241,6 +1245,31 @@ one.
   runner-up, third or fourth place, semifinalist, or quarterfinalist.
 - **Next game:** winning a quarterfinal or semifinal sets the next game's
   stage to the round after.
+
+The coach's points leaderboard is a Google Sheet that reads its scores from
+`GET /kshsaa-tournaments/points.csv?season=2026-27&key=…`
+(`server/kshsaa/points-sheet.js`): a line per player, a column per tournament.
+Google can't sign in, so the link carries a key (`kshsaa_settings`
+`pointsSheet`) that opens nothing else. "Copy formula" on the Tournaments tab
+makes the key the first time. "Replace the link" makes a new one, and every
+sheet with the old one stops updating.
+- **The formula:** `IMPORTDATA` of the always-awake site, then of the site it
+  was copied from if that fails. It names the school year, so a finished
+  year's sheet keeps its scores. Google reads the link about once an hour, and
+  only once someone has clicked Allow access in that spreadsheet.
+- **Headings:** the sheet finds a tournament by its heading (`headingOf`: name,
+  level, date). Renaming a tournament, or changing how headings are written,
+  gives it a new column there.
+- **Order:** tournaments go in the order they were entered, not by date, so a
+  new one is always the last column and the sheet's others stay put.
+- **0 or blank:** 0 is there without scoring, or sat every round. Blank is not
+  there. Rounds with only the final scores are left out.
+- **In the sheet:** what the link sends lands to the right of the table, from
+  the blue cell on, and every score is a lookup there by player and heading.
+  Typing over a score, or adding a tournament by hand, wins over the site. The
+  top left cell reads "Missing" and a name when the site has scores the table
+  does not show, and "Can't load scores" when the link fails. The formula left
+  of the blue cell matches the site's names to the sheet's nicknames.
 
 The
 insights scale fit uses practice games only, since half of a tournament room is

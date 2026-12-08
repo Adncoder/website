@@ -98,7 +98,8 @@ export const requireAuth = (req, res, next) => {
 const requireReader = (req, res, next) =>
   roleOf(req) ? next() : res.status(401).json({ error: 'not logged in' });
 
-const sameSecret = (a, b) => {
+/** Whether two secrets match, in the same time wherever they differ. */
+export const sameSecret = (a, b) => {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
   return x.length === y.length && timingSafeEqual(x, y);

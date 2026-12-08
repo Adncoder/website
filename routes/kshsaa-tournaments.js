@@ -6,7 +6,8 @@
 //
 // Games are stored with the practice games (kshsaa_games, kind: 'tournament');
 // server/kshsaa/game-stats.js describes how the other school's buzzes are kept.
-// Stats password only.
+// Stats password only, except /points.csv, which the coach's leaderboard sheet
+// reads with a key of its own.
 //
 // INSTALL: in app.js, below cookieSession like the stats route:
 //   import kshsaaTournamentsRouter from './routes/kshsaa-tournaments.js';
@@ -15,17 +16,21 @@
 import { Router } from 'express';
 import { ObjectId } from 'mongodb';
 import { qbreader } from '../database/databases.js';
+import { ALWAYS_AWAKE } from './kshsaa-anki.js';
 import { CATEGORY_BY_QUESTION, LEVELS } from './kshsaa-round.js';
-import { getSquads, nameCanonicalizer, pageCache, requireAuth } from './kshsaa-stats.js';
+import { getSquads, nameCanonicalizer, pageCache, requireAuth, sameSecret } from './kshsaa-stats.js';
+import { syncServers } from '../server/kshsaa/anki-board.js';
 import { kindOf, monthKeyOf, monthLabel, opponentModeOf, resultOf, seasonStartKey } from '../server/kshsaa/game-stats.js';
+import { newSheetKey, pointsCsv, pointsTable, sheetFormula } from '../server/kshsaa/points-sheet.js';
 import { tournamentOf } from '../server/kshsaa/room-model.js';
-import { MAX_QUESTIONS, SLOTS, STAGES, SUBJECT_ORDERS, SUBJECTS, boxOrder, satOut, tournamentGame, withSubjects } from '../server/kshsaa/tournament-game.js';
+import { MAX_QUESTIONS, SLOTS, STAGES, SUBJECT_ORDERS, SUBJECTS, boxOrder, pointsIn, satOut, tournamentGame, withSubjects } from '../server/kshsaa/tournament-game.js';
 import { NAME_AUTOCOMPLETE } from '../server/kshsaa/name-autocomplete.js';
 import { KSHSAA_HEAD, kshsaaNav } from '../server/kshsaa/nav.js';
 
 const router = Router();
 const games = qbreader.collection('kshsaa_games');
 const roster = qbreader.collection('kshsaa_roster');
+const settings = qbreader.collection('kshsaa_settings');
 // saving a game here is a change the other tabs need to see
 router.use(pageCache.noteChanges);
 
@@ -103,14 +108,12 @@ async function tournamentsData () {
       notes: (g.notes || []).length,
       players: ours(g).players.map(name => {
         const mine = (g.buzzes || []).filter(b => b.player === name);
-        // a sheet with only each player's total gives their points outright
-        const total = (g.playerTotals || []).find(t => t.name === name);
         return {
           name,
           heard: g.heardByPlayer?.[ours(g).name + '|' + name] ?? g.tossupsRead,
           correct: mine.filter(b => b.value > 0).length,
           negs: mine.filter(b => b.value < 0).length,
-          points: total ? total.points : mine.reduce((s, b) => s + b.value, 0)
+          points: pointsIn(g, name)
         };
       })
     }))
@@ -178,6 +181,45 @@ router.post('/subjects', requireAuth, async (req, res) => {
     res.json({ ok: true, changed });
   } catch (e) {
     res.status(400).json({ error: String(e.message || e) });
+  }
+});
+
+// ---------- the points leaderboard ----------
+// The coach's leaderboard is a Google Sheet. Google can't sign in, so the link
+// it reads carries a key, which opens these points and nothing else on the
+// site. kshsaa_settings { _id: 'pointsSheet', key, madeAt }.
+
+const sheetKey = async () => (await settings.findOne({ _id: 'pointsSheet' }))?.key ?? null;
+
+router.get('/points.csv', async (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+  try {
+    const key = await sheetKey();
+    if (!key || !sameSecret(req.query.key, key)) return res.status(403).type('text').send('This link was replaced.');
+    const season = String(req.query.season ?? '');
+    if (!/^\d{4}-\d{2}$/.test(season)) return res.status(400).type('text').send('Which school year? 2026-27, for one.');
+    // kept until a game changes (pageCache)
+    const csv = await pageCache.get('points|' + season, async () =>
+      pointsCsv(pointsTable(await games.find({ kind: 'tournament' }).sort({ _id: 1 }).toArray(), season)));
+    res.type('csv').send(csv);
+  } catch (e) {
+    res.status(500).type('text').send(String(e.message || e));
+  }
+});
+
+// The formula to paste into the sheet, for this school year. `replace` makes a
+// new key, and a sheet with the old one stops updating.
+router.post('/points-link', requireAuth, async (req, res) => {
+  try {
+    let key = req.body?.replace ? null : await sheetKey();
+    if (!key) {
+      key = newSheetKey();
+      await settings.updateOne({ _id: 'pointsSheet' }, { $set: { key, madeAt: new Date() } }, { upsert: true });
+    }
+    const servers = syncServers(ALWAYS_AWAKE, req.protocol + '://' + req.get('host'));
+    res.json({ formula: sheetFormula(servers, tournamentOf({ playedAt: new Date() }).season, key) });
+  } catch (e) {
+    res.status(500).json({ error: String(e.message || e) });
   }
 });
 
@@ -373,6 +415,18 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
       <select class="form-select form-select-sm w-auto" id="seasonLevel"></select>
     </div>
     <div id="season"></div>
+
+    <h2>Points leaderboard sheet</h2>
+    <div class="card"><div class="card-body">
+      <p class="note mt-0 mb-2">Paste this formula into the blue cell at the right end of the sheet's top row. New points show up there within about an hour.
+        Anyone who can open the sheet can use the formula's link to see players' names and points.</p>
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <button type="button" class="btn btn-sm btn-outline-primary" id="sheetCopy">Copy formula</button>
+        <button type="button" class="btn btn-sm btn-link" id="sheetReplace">Replace the link</button>
+        <span class="small" id="sheetMsg"></span>
+      </div>
+      <input class="form-control form-control-sm mt-2 d-none" id="sheetFormula" readonly aria-label="Formula for the sheet">
+    </div></div>
 
     <h2>Tournament games</h2>
     <div id="games"></div>
@@ -1355,6 +1409,32 @@ $('season').addEventListener('click', function (e) {
   SEASON_SORT = SEASON_SORT.key === key ? { key: key, dir: -SEASON_SORT.dir } : { key: key, dir: col.text ? 1 : -1 };
   renderSeason();
 });
+
+// ---------- the points leaderboard sheet ----------
+
+// Copies the sheet's formula. It stays on the page, selected, in case the
+// browser will not copy it.
+function copySheetFormula (replace) {
+  var say = function (text, bad) {
+    $('sheetMsg').textContent = text;
+    $('sheetMsg').classList.toggle('text-danger', Boolean(bad));
+  };
+  say('');
+  postJson('/kshsaa-tournaments/points-link', { replace: replace }).then(function (res) {
+    if (!res.ok) { say(res.d.error || 'That did not work. Try again.', true); return; }
+    var box = $('sheetFormula');
+    box.value = res.d.formula;
+    box.classList.remove('d-none');
+    box.select();
+    var byHand = function () { say('Press Ctrl+C to copy it.'); };
+    if (navigator.clipboard) navigator.clipboard.writeText(box.value).then(function () { say('Copied.'); }, byHand);
+    else byHand();
+  });
+}
+$('sheetCopy').onclick = function () { copySheetFormula(false); };
+$('sheetReplace').onclick = function () {
+  if (confirm('Sheets with the old link stop updating until the new formula is pasted in. Replace it?')) copySheetFormula(true);
+};
 
 // a game's score, as far as the sheet has it: 220-180, 220-? and who won, or
 // just ours against a chair (its label and row already say so). A sheet with
