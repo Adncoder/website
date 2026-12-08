@@ -51,8 +51,9 @@ const STREAK_DAYS = 120;
 const ANKIWEB_ID = '1953309465';
 // The copy of this site that never sleeps (Northflank), on the same database.
 // Render's free plan sleeps after 15 minutes without visitors and takes about
-// a minute to wake, so the add-on sends here first and to Render second.
-const ALWAYS_AWAKE = 'https://site--scholars-bowl-backup--8x4rbwbgp5sd.code.run';
+// a minute to wake, so the add-on sends here first and to Render second. The
+// points leaderboard sheet reads in the same order (kshsaa-tournaments.js).
+export const ALWAYS_AWAKE = 'https://site--scholars-bowl-backup--8x4rbwbgp5sd.code.run';
 
 const text = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
 

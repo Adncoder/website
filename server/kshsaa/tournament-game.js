@@ -84,6 +84,19 @@ const keyOf = g => tournamentOf(g).key + '|' + String(ours(g).name || '').trim()
 const roundRank = g => (g.stage ? Object.keys(STAGES).indexOf(g.stage) + 1 : 0) * 1000 + (Number.parseInt(g.round, 10) || 0);
 
 /**
+ * A player's points in a tournament game: their +10s and -5s, or their total
+ * when that is all the sheet has.
+ * @param {object} g - a stored tournament game
+ * @param {string} name
+ * @returns {number}
+ */
+export function pointsIn (g, name) {
+  const total = (g.playerTotals || []).find(t => t.name === name);
+  if (total) return total.points;
+  return (g.buzzes || []).reduce((s, b) => s + (b.player === name ? b.value : 0), 0);
+}
+
+/**
  * Who sat each round. Teams rotate their players, so everyone who played any
  * round of a tournament for a team, or was ticked as sitting one (bench), was
  * there for all of them: a round's bench is that roster less its own
