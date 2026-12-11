@@ -5,7 +5,8 @@
 //
 // A "review" is one answer to one card, Again through Easy, counted every
 // time: the number Anki shows as "Studied N cards today". It is what the
-// board ranks. Days are the player's own Anki days, which roll over at the
+// board ranks, up to one per SECONDS_PER_CARD seconds a day studied
+// (counted). Days are the player's own Anki days, which roll over at the
 // hour set in Anki's preferences (4 AM unless changed), labeled with the date
 // the day began on.
 
@@ -202,11 +203,32 @@ export function syncChanges (stored, sent) {
 }
 
 /**
- * The board for one week or month: every player with their reviews, minutes,
- * days studied, new cards, best day, and current streak, best first. Players
- * tied on reviews share a rank; a player with no reviews has none.
+ * A day counts at most one card per this many seconds studied, so clicking
+ * through cards faster than that adds nothing. Real study on the board runs
+ * about 4 to 10 seconds a card; the day that brought this in ran 0.7.
+ */
+export const SECONDS_PER_CARD = 4;
+
+/**
+ * What a stored day counts for on the boards and in the belt race: its
+ * reviews, up to one per SECONDS_PER_CARD seconds it took (rounded up), and
+ * its new cards cut by the same share. Minutes, days, and streaks use what
+ * was studied.
+ * @param {{reviews: number, seconds?: number, newCards?: number}} d
+ * @returns {{reviews: number, newCards: number}}
+ */
+export function counted (d) {
+  const reviews = Math.min(d.reviews, Math.ceil((d.seconds || 0) / SECONDS_PER_CARD));
+  const newCards = d.newCards || 0;
+  return { reviews, newCards: reviews === d.reviews ? newCards : Math.round(newCards * reviews / d.reviews) };
+}
+
+/**
+ * The board for one week or month: every player with the cards that count
+ * (counted), minutes, days studied, new cards, best day, and current streak,
+ * best first. Players tied on cards share a rank; a player with none has none.
  * @param {{_id: *, name: string, lastSyncAt: ?Date}[]} players
- * @param {{player: string, day: string, reviews: number, seconds?: number, newCards?: number}[]} days -
+ * @param {{player: string, day: string, reviews: number, seconds: number, newCards?: number}[]} days -
  *   every stored day from the period's start, and from SYNC_DAYS_BACK ago for the streaks
  * @param {{from: string, to: string}} range
  * @param {string} today
@@ -222,11 +244,12 @@ export function buildBoard (players, days, range, today) {
     if (!studied.has(row.id)) studied.set(row.id, new Set());
     studied.get(row.id).add(d.day);
     if (d.day < range.from || d.day > range.to) continue;
-    row.reviews += d.reviews;
+    const { reviews, newCards } = counted(d);
+    row.reviews += reviews;
     row.seconds += d.seconds || 0;
-    row.newCards += d.newCards || 0;
+    row.newCards += newCards;
     row.days++;
-    row.best = Math.max(row.best, d.reviews);
+    row.best = Math.max(row.best, reviews);
   }
   // a streak runs back from today, or from yesterday when today has nothing yet
   for (const row of rows.values()) {
@@ -253,16 +276,16 @@ export function standingOf (board, id) {
 }
 
 /**
- * The Season Belt. Of the players in the race, whoever has studied the most
- * cards since the season began holds it, and whoever holds it on the season's
- * last day wins it. It is worked out a day at a time from the season's first
- * day, so it also says since when each holder has had it and how many days
- * each player held it. Players tied for the most share it, and nobody holds it
- * before the season's first card. A day sent from a time zone ahead counts as
- * today.
+ * The Season Belt. Of the players in the race, whoever has the most cards
+ * that count (counted) since the season began holds it, and whoever holds it
+ * on the season's last day wins it. It is worked out a day at a time from the
+ * season's first day, so it also says since when each holder has had it and
+ * how many days each player held it. Players tied for the most share it, and
+ * nobody holds it before the season's first card. A day sent from a time zone
+ * ahead counts as today.
  * @param {{_id: *, sitsOut?: boolean}[]} players - a player who sits out stays on the boards
  *   but is not in the race; a removed player's leftover days are skipped
- * @param {{player: string, day: string, reviews: number}[]} days - stored days, the season's at least
+ * @param {{player: string, day: string, reviews: number, seconds: number}[]} days - stored days, the season's at least
  * @param {{from: string, to: string}} season - from seasonAt
  * @param {string} today
  * @returns {{over: boolean, holders: string[], reviews: number, since: Object<string, string>,
@@ -277,10 +300,11 @@ export function seasonBelt (players, days, season, today) {
   const added = new Map();
   for (const d of days) {
     const id = String(d.player);
-    if (!ids.has(id) || !(d.reviews > 0) || d.day < season.from || d.day > season.to) continue;
+    const n = counted(d).reviews;
+    if (!ids.has(id) || !(n > 0) || d.day < season.from || d.day > season.to) continue;
     const day = d.day > last ? last : d.day;
     if (!added.has(day)) added.set(day, []);
-    added.get(day).push([id, d.reviews]);
+    added.get(day).push([id, n]);
   }
   const totals = new Map();
   const held = new Map();

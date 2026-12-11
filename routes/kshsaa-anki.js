@@ -25,8 +25,8 @@ import { ObjectId } from 'mongodb';
 import { qbreader } from '../database/databases.js';
 import { requireAuth, roleOf } from './kshsaa-stats.js';
 import {
-  MIN_DAYS, addDays, buildBoard, cleanMinDays, cleanSync, codeHash, minDaysFor, newCode, normalizeCode, periodRange, saveSeason, seasonAt,
-  seasonBelt, standingOf, syncChanges, syncServers, todayKey
+  MIN_DAYS, SECONDS_PER_CARD, addDays, buildBoard, cleanMinDays, cleanSync, codeHash, minDaysFor, newCode, normalizeCode, periodRange, saveSeason,
+  seasonAt, seasonBelt, standingOf, syncChanges, syncServers, todayKey
 } from '../server/kshsaa/anki-board.js';
 import { KSHSAA_HEAD, kshsaaNav } from '../server/kshsaa/nav.js';
 import { zipFiles } from '../server/kshsaa/zip.js';
@@ -455,7 +455,7 @@ ${kshsaaNav('/kshsaa-anki', 1000)}
           <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="signOut" hidden>Sign out</button></span>
       </div>
       <div class="table-wrap"><table class="board" id="board"></table></div>
-      <p class="muted mt-3 mb-0"><span id="minDaysNote"></span>Days start at Anki's daily rollover (4 AM unless changed). Streak: days in a row with at least one card. Counts update when a player's Anki next sends; phone reviews count once their computer syncs.</p>
+      <p class="muted mt-3 mb-0"><span id="minDaysNote"></span>Each day counts at most one card per ${SECONDS_PER_CARD} seconds studied. Days start at Anki's daily rollover (4 AM unless changed). Streak: days in a row with at least one card. Counts update when a player's Anki next sends; phone reviews count once their computer syncs.</p>
     </div>
   </div>
 
