@@ -204,10 +204,11 @@ export function syncChanges (stored, sent) {
 
 /**
  * A day counts at most one card per this many seconds studied, so clicking
- * through cards faster than that adds nothing. Real study on the board runs
- * about 4 to 10 seconds a card; the day that brought this in ran 0.7.
+ * through cards faster than that adds nothing. Most real study on the board
+ * runs 4 to 10 seconds a card, and short review sessions 2 to 3; the day that
+ * brought this in ran 0.7.
  */
-export const SECONDS_PER_CARD = 4;
+export const SECONDS_PER_CARD = 3;
 
 /**
  * What a stored day counts for on the boards and in the belt race: its

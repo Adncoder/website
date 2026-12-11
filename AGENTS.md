@@ -790,19 +790,24 @@ ties sharing a rank. It writes only the days whose counts changed
 days back `SYNC_DAYS_BACK` (400). Weeks run Monday to Sunday and days are the
 player's own Anki days, labeled with the date they began.
 
-**Fast days.** A day counts at most one card per `SECONDS_PER_CARD` (4)
+**Fast days.** A day counts at most one card per `SECONDS_PER_CARD` (3)
 seconds studied, rounded up, and its new cards shrink by the same share
 (`counted`). Cards, New, and Best day, the Season Belt, and the add-on's popup
 use it; Minutes, Days, and streaks use what was studied. It is worked out on
 every request, so it reaches past boards too, and a clicked-through day can't
 be taken off any other way: the add-on sends it again from the player's Anki.
 - **Why:** in December 2026 a player clicked through 1,536 cards in 17 minutes
-  (0.7 seconds a card). Real study on the board ran about 4 to 10 seconds a
-  card, and no other day of 311 was under 2.2.
-- **Why a cap, not throwing out slow days:** a backtest of December found that
-  throwing out days under 4 seconds also wiped real ones (705 cards at 3.96
-  seconds a card, 377 at 3.88). At 4 the cap took 44 and 18 cards from the two
-  fastest real players; at 5, about a tenth.
+  (0.7 seconds a card). Most real study on the board ran 4 to 10 seconds a
+  card. No other day of 30 or more cards was under 2.2, though short review
+  sessions of 14 to 28 cards ran as fast as 1.2.
+- **Why 3:** some players really do review that fast. From Aug 1 to Dec 10,
+  2026, a cap at 4 took 656 real cards, 571 of them from one player's review
+  days at 2 to 3 seconds a card. At 3 it takes 149 and touches no real
+  December day, and the clicked day still counts 342 of its 1,536. It was 4 at
+  first (PR #66).
+- **Why a cap, not throwing out fast days:** throwing out days under a line
+  also wipes real days just under it. Against a line at 4, December 2026 had
+  705 cards at 3.96 seconds a card and 377 at 3.88.
 - **What it can't catch:** the add-on sends a day's total time, not each
   answer's. Time banked by leaving a card open (up to Anki's per-answer limit,
   60 seconds unless raised in deck options) still covers fast cards. Checking

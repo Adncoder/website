@@ -211,33 +211,33 @@ test('the board ranks by cards, shares tied ranks, and counts streaks', () => {
   assert.deepEqual(standingOf(tied, 'e'), { reviews: 0, rank: null, of: 3 });
 });
 
-test('a day counts at most one card per 4 seconds studied, on the board and in the belt race', () => {
-  assert.equal(SECONDS_PER_CARD, 4);
-  // clicked through: 1,536 cards in 1,024 seconds count 256, and new cards by the same share
-  assert.deepEqual(counted({ reviews: 1536, seconds: 1024, newCards: 768 }), { reviews: 256, newCards: 128 });
-  // 4 seconds a card or slower counts every card
-  assert.deepEqual(counted({ reviews: 100, seconds: 400, newCards: 30 }), { reviews: 100, newCards: 30 });
+test('a day counts at most one card per 3 seconds studied, on the board and in the belt race', () => {
+  assert.equal(SECONDS_PER_CARD, 3);
+  // clicked through: 1,536 cards in 1,024 seconds count 342, and new cards by the same share
+  assert.deepEqual(counted({ reviews: 1536, seconds: 1024, newCards: 768 }), { reviews: 342, newCards: 171 });
+  // 3 seconds a card or slower counts every card
+  assert.deepEqual(counted({ reviews: 100, seconds: 300, newCards: 30 }), { reviews: 100, newCards: 30 });
   assert.deepEqual(counted({ reviews: 100, seconds: 6000, newCards: 30 }), { reviews: 100, newCards: 30 });
   // rounded up, so one quick card still counts
   assert.deepEqual(counted({ reviews: 1, seconds: 2, newCards: 1 }), { reviews: 1, newCards: 1 });
-  assert.deepEqual(counted({ reviews: 99, seconds: 393 }), { reviews: 99, newCards: 0 }, '393 / 4 rounds up to 99');
+  assert.deepEqual(counted({ reviews: 99, seconds: 295 }), { reviews: 99, newCards: 0 }, '295 / 3 rounds up to 99');
 
   const players = [{ _id: 'a', name: 'Ava' }, { _id: 'b', name: 'Ben' }];
   const days = [
     { player: 'a', day: '2026-11-16', reviews: 1536, seconds: 1024, newCards: 768 }, // clicked through
     { player: 'a', day: '2026-11-17', reviews: 100, seconds: 800, newCards: 10 },
-    { player: 'b', day: '2026-11-17', reviews: 400, seconds: 2400, newCards: 0 }
+    { player: 'b', day: '2026-11-17', reviews: 450, seconds: 2700, newCards: 0 }
   ];
   const board = buildBoard(players, days, periodRange('week', 0, TODAY), TODAY);
-  assert.deepEqual(board.map(r => [r.name, r.reviews, r.rank]), [['Ben', 400, 1], ['Ava', 356, 2]], 'Ava studied 1,636, and 356 count');
+  assert.deepEqual(board.map(r => [r.name, r.reviews, r.rank]), [['Ben', 450, 1], ['Ava', 442, 2]], 'Ava studied 1,636, and 442 count');
   const ava = board.find(r => r.name === 'Ava');
-  assert.deepEqual([ava.newCards, ava.best], [138, 256]);
+  assert.deepEqual([ava.newCards, ava.best], [181, 342]);
   assert.equal(ava.seconds, 1824, 'minutes are what was studied');
   assert.deepEqual([ava.days, ava.streak], [2, 2], 'a clicked-through day is still a day studied');
 
   const belt = seasonBelt(players, days, { from: '2026-11-01', to: '2027-05-31' }, TODAY);
   assert.deepEqual(belt.holders, ['b']);
-  assert.deepEqual(belt.totals, { a: 356, b: 400 });
+  assert.deepEqual(belt.totals, { a: 442, b: 450 });
 });
 
 test('codes are easy to copy and only their hashes are kept', () => {
