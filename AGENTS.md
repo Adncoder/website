@@ -164,7 +164,7 @@ redeploy.
 | `routes/kshsaa-names.js`, `client/kshsaa-names/` | The name game (`/kshsaa-names/`): a static page like Math practice. `vocab.js` holds the subjects, fields, nationalities, and movements and reads Wikidata descriptions into them, `game.js` is the rules (who fits, typed names, points, rounds), `people.js` is the built list of people, `fixes.js` hand fixes laid over it, `app.js` the page |
 | `tools/build-name-game.js` | Builds `client/kshsaa-names/people.js` from Wikidata and qbreader.org. It only reads those two sites, never this site's database, and caches what they answer in `.name-game-cache/` (gitignored) |
 | `routes/kshsaa-anki.js` | The Anki leaderboard (`/kshsaa-anki`): the board and the Season Belt; player codes, prizes, a month's minimum days, season dates, and who sits out the race for the stats password; the add-on's `/sync`; and the add-on download (`/kshsaa-anki/addon`) |
-| `server/kshsaa/anki-board.js` | The leaderboard's numbers: weeks and months and a month's minimum days, the coach's seasons, checking what an add-on sends and which stored days it changes, ranks and streaks, the Season Belt, codes and their hashes |
+| `server/kshsaa/anki-board.js` | The leaderboard's numbers: weeks and months and a month's minimum days, the coach's seasons, checking what an add-on sends and which stored days it changes, the cards a fast day counts, ranks and streaks, the Season Belt, codes and their hashes |
 | `server/kshsaa/anki-addon/` | The Anki add-on, in Python: `stats.py` counts each day from Anki's review log, `client.py` sends the counts, `__init__.py` wires both into Anki. `test_stats.py` tests the counting and stays out of the download |
 | `server/kshsaa/zip.js` | Writes the zip the add-on downloads as (an `.ankiaddon` is a zip) |
 | `server/kshsaa/rebounds.js` | Which right answers came after every other team had missed, which celerity leaves out |
@@ -784,11 +784,29 @@ least the last 60 (`season_days` in `stats.py`), so a player who installs in
 March still gets credit for December. Versions 1.0 and 1.1 send only the last
 60 days.
 The server takes the days with reviews, deletes any other stored day in the
-window the add-on looked at (`from`), and ranks by reviews, ties sharing a
-rank. It writes only the days whose counts changed (`syncChanges`), since a
-send now holds up to a year of days, and it accepts days back `SYNC_DAYS_BACK`
-(400). Weeks run Monday to Sunday and days are the player's own Anki days,
-labeled with the date they began.
+window the add-on looked at (`from`), and ranks by the cards that count (below),
+ties sharing a rank. It writes only the days whose counts changed
+(`syncChanges`), since a send now holds up to a year of days, and it accepts
+days back `SYNC_DAYS_BACK` (400). Weeks run Monday to Sunday and days are the
+player's own Anki days, labeled with the date they began.
+
+**Fast days.** A day counts at most one card per `SECONDS_PER_CARD` (4)
+seconds studied, rounded up, and its new cards shrink by the same share
+(`counted`). Cards, New, and Best day, the Season Belt, and the add-on's popup
+use it; Minutes, Days, and streaks use what was studied. It is worked out on
+every request, so it reaches past boards too, and a clicked-through day can't
+be taken off any other way: the add-on sends it again from the player's Anki.
+- **Why:** in December 2026 a player clicked through 1,536 cards in 17 minutes
+  (0.7 seconds a card). Real study on the board ran about 4 to 10 seconds a
+  card, and no other day of 311 was under 2.2.
+- **Why a cap, not throwing out slow days:** a backtest of December found that
+  throwing out days under 4 seconds also wiped real ones (705 cards at 3.96
+  seconds a card, 377 at 3.88). At 4 the cap took 44 and 18 cards from the two
+  fastest real players; at 5, about a tenth.
+- **What it can't catch:** the add-on sends a day's total time, not each
+  answer's. Time banked by leaving a card open (up to Anki's per-answer limit,
+  60 seconds unless raised in deck options) still covers fast cards. Checking
+  each answer needs a new add-on version.
 
 The board opens on the month, since the prizes are monthly. A month's board
 turns a player's Days green once they reach its minimum days (`minDaysFor`):

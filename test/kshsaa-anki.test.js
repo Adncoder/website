@@ -1,5 +1,5 @@
 // The Anki leaderboard: periods, a month's minimum days, what an add-on may send, the board, the
-// Season Belt, codes, and the zip the add-on downloads as.
+// cards a fast day counts, the Season Belt, codes, and the zip the add-on downloads as.
 // Run with: npm test
 
 import { test } from 'node:test';
@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { inflateRawSync } from 'zlib';
 
 import {
-  SYNC_DAYS_BACK, addDays, buildBoard, cleanMinDays, cleanSync, codeHash, isDayKey, minDaysFor, newCode, normalizeCode, periodRange, saveSeason,
-  schoolYears, seasonAt, seasonBelt, standingOf, syncChanges, syncServers
+  SECONDS_PER_CARD, SYNC_DAYS_BACK, addDays, buildBoard, cleanMinDays, cleanSync, codeHash, counted, isDayKey, minDaysFor, newCode, normalizeCode,
+  periodRange, saveSeason, schoolYears, seasonAt, seasonBelt, standingOf, syncChanges, syncServers
 } from '../server/kshsaa/anki-board.js';
 import { crc32, zipFiles } from '../server/kshsaa/zip.js';
 
@@ -131,7 +131,7 @@ test('a send writes only the days that changed', () => {
 
 test('the Season Belt goes to the most cards in the season, changes hands, and is won on its last day', () => {
   const players = [{ _id: 'a', name: 'Ava' }, { _id: 'b', name: 'Ben' }, { _id: 'c', name: 'Cal' }];
-  const d = (player, day, reviews) => ({ player, day, reviews });
+  const d = (player, day, reviews) => ({ player, day, reviews, seconds: reviews * 8 });
   const season = { from: '2026-08-01', to: '2027-05-31' };
   const days = [
     d('a', '2026-07-30', 900), // before the season
@@ -179,7 +179,7 @@ test('the Season Belt goes to the most cards in the season, changes hands, and i
 
 test('the board ranks by cards, shares tied ranks, and counts streaks', () => {
   const players = [{ _id: 'a', name: 'Ava' }, { _id: 'b', name: 'Ben' }, { _id: 'c', name: 'Cal' }, { _id: 'd', name: 'Dee' }, { _id: 'e', name: 'Eli' }];
-  const d = (player, day, reviews, seconds = 0) => ({ player, day, reviews, seconds, newCards: 1 });
+  const d = (player, day, reviews, seconds = reviews * 8) => ({ player, day, reviews, seconds, newCards: 1 });
   const days = [
     d('a', '2026-11-16', 100, 600), d('a', '2026-11-17', 50, 300), d('a', '2026-11-18', 10, 60),
     d('b', '2026-11-15', 500), d('b', '2026-11-17', 160),
@@ -209,6 +209,35 @@ test('the board ranks by cards, shares tied ranks, and counts streaks', () => {
   assert.deepEqual(tied.map(r => r.rank), [1, 1, 3, null, null]);
   assert.deepEqual(standingOf(tied, 'c'), { reviews: 4, rank: 3, of: 3 });
   assert.deepEqual(standingOf(tied, 'e'), { reviews: 0, rank: null, of: 3 });
+});
+
+test('a day counts at most one card per 4 seconds studied, on the board and in the belt race', () => {
+  assert.equal(SECONDS_PER_CARD, 4);
+  // clicked through: 1,536 cards in 1,024 seconds count 256, and new cards by the same share
+  assert.deepEqual(counted({ reviews: 1536, seconds: 1024, newCards: 768 }), { reviews: 256, newCards: 128 });
+  // 4 seconds a card or slower counts every card
+  assert.deepEqual(counted({ reviews: 100, seconds: 400, newCards: 30 }), { reviews: 100, newCards: 30 });
+  assert.deepEqual(counted({ reviews: 100, seconds: 6000, newCards: 30 }), { reviews: 100, newCards: 30 });
+  // rounded up, so one quick card still counts
+  assert.deepEqual(counted({ reviews: 1, seconds: 2, newCards: 1 }), { reviews: 1, newCards: 1 });
+  assert.deepEqual(counted({ reviews: 99, seconds: 393 }), { reviews: 99, newCards: 0 }, '393 / 4 rounds up to 99');
+
+  const players = [{ _id: 'a', name: 'Ava' }, { _id: 'b', name: 'Ben' }];
+  const days = [
+    { player: 'a', day: '2026-11-16', reviews: 1536, seconds: 1024, newCards: 768 }, // clicked through
+    { player: 'a', day: '2026-11-17', reviews: 100, seconds: 800, newCards: 10 },
+    { player: 'b', day: '2026-11-17', reviews: 400, seconds: 2400, newCards: 0 }
+  ];
+  const board = buildBoard(players, days, periodRange('week', 0, TODAY), TODAY);
+  assert.deepEqual(board.map(r => [r.name, r.reviews, r.rank]), [['Ben', 400, 1], ['Ava', 356, 2]], 'Ava studied 1,636, and 356 count');
+  const ava = board.find(r => r.name === 'Ava');
+  assert.deepEqual([ava.newCards, ava.best], [138, 256]);
+  assert.equal(ava.seconds, 1824, 'minutes are what was studied');
+  assert.deepEqual([ava.days, ava.streak], [2, 2], 'a clicked-through day is still a day studied');
+
+  const belt = seasonBelt(players, days, { from: '2026-11-01', to: '2027-05-31' }, TODAY);
+  assert.deepEqual(belt.holders, ['b']);
+  assert.deepEqual(belt.totals, { a: 356, b: 400 });
 });
 
 test('codes are easy to copy and only their hashes are kept', () => {
