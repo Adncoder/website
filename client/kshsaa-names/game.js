@@ -40,7 +40,7 @@ const bars = text => String(text ?? '').split('|').filter(Boolean);
  * @property {number|null} born
  * @property {number|null} died
  * @property {string[]} nations - nation codes from vocab.js
- * @property {string[]} loose - citizenships and birthplaces that spare a wrong answer its point
+ * @property {string[]} loose - citizenships, birthplaces, and fields that spare a wrong answer its point
  * @property {string[]} fields - field codes from vocab.js
  * @property {string[]} categories
  * @property {string[]} movements
@@ -171,15 +171,16 @@ export function labelOf (adjective) {
 
 /**
  * Whether a person fits an adjective. Loosely, a citizenship or birthplace
- * counts as a nationality and any working year in an era counts: that spares
- * a wrong answer its point without scoring it.
+ * counts as a nationality, any working year in an era counts, and so does a
+ * field only Wikipedia and Wikidata add: that spares a wrong answer its point
+ * without scoring it.
  */
 export function fits (person, adjective, loose = false) {
   const { type, value } = adjective;
-  if (type === 'category') { return person.categories.includes(value); }
+  if (type === 'category') { return person.categories.includes(value) || (loose && categoriesOf(person.loose).includes(value)); }
   if (type === 'era') { return eraFits(person, value, loose); }
   if (type === 'nation') { return person.nations.includes(value) || (loose && person.loose.includes(value)); }
-  if (type === 'field') { return person.fields.includes(value); }
+  if (type === 'field') { return person.fields.includes(value) || (loose && person.loose.includes(value)); }
   if (type === 'movement') { return person.movements.includes(value); }
   return false;
 }
@@ -217,6 +218,10 @@ export function whyLoose (person, adjectives) {
   if (failed?.type === 'nation') {
     const listed = person.nations.map(code => NATIONS[code]?.label).filter(Boolean).join(' and ') || 'another nationality';
     return `${person.name} counts as ${listed} here, not ${labelOf(failed)}`;
+  }
+  if (failed?.type === 'field' || failed?.type === 'category') {
+    const listed = person.fields.map(code => FIELDS[code]?.label).filter(Boolean).join(', ');
+    return `${person.name} is listed as ${listed} here, not mainly ${failed.type === 'field' ? 'a ' : ''}${labelOf(failed)}`;
   }
   return `${person.name} (${yearsOf(person)}) worked mostly outside the ${labelOf(failed)}`;
 }

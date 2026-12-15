@@ -13,7 +13,7 @@ import {
 } from '../client/kshsaa-names/game.js';
 import { PEOPLE } from '../client/kshsaa-names/people.js';
 import { CATEGORIES, FIELDS, MOVEMENTS, NATIONS, movementsOf, nationsOfPlace, readDescription } from '../client/kshsaa-names/vocab.js';
-import { assignKeys, checkKeys, classify, eraHint, keepsEntertainer, yearsInDescription } from '../tools/build-name-game.js';
+import { addCategoryFields, assignKeys, categoryFields, checkKeys, classify, dropBorrowedForms, englishName, eraHint, keepsEntertainer, yearsInDescription } from '../tools/build-name-game.js';
 
 // [number, name, description, born, died, nations, loose, fields, movements, questions, forms, wiki, hint, key]
 const ROWS = [
@@ -363,6 +363,64 @@ test('build: which name questions are counted by', () => {
   assert.deepEqual(drake.fields, ['explorer'], 'a sailor, not an engineer');
 });
 
+test('build: names come from the English Wikipedia title', () => {
+  assert.equal(englishName('A. Kollontaĭ', 'Alexandra_Kollontai'), 'Alexandra Kollontai');
+  assert.equal(englishName('Kuan Yew Lee', 'Lee_Kuan_Yew'), 'Lee Kuan Yew');
+  assert.equal(englishName('Giovanni Antonio Canal', 'Canaletto'), 'Canaletto');
+  assert.equal(englishName('Alexander III', 'Pope_Alexander_III'), 'Pope Alexander III');
+  assert.equal(englishName('Henry IV', 'Henry_IV,_Holy_Roman_Emperor'), 'Henry IV, Holy Roman Emperor');
+  assert.equal(englishName('Edward I of England', 'Edward_I'), 'Edward I of England', 'the label only adds the country');
+  assert.equal(englishName('Ludwig von Köchel', 'Ludwig_Ritter_von_Köchel'), 'Ludwig von Köchel', 'the title only adds a name');
+  assert.equal(englishName('Clement', 'Clement_of_Rome'), 'Clement of Rome', 'one name needs its place');
+  assert.equal(englishName('Sébastien Le Prestre de Vauban', 'Sébastien_Le_Prestre,_Marquis_of_Vauban'), 'Sébastien Le Prestre de Vauban');
+  assert.equal(englishName('Horatio Nelson', 'Horatio_Nelson,_1st_Viscount_Nelson'), 'Horatio Nelson');
+  assert.equal(englishName('Le Duc Tho', 'Lê_Đức_Thọ'), 'Le Duc Tho', 'Đ could not be typed');
+});
+
+test('build: a pope leaves a shared name and numeral to the ruler', () => {
+  const people = [
+    { id: 'Q1', name: 'Pope Alexander III', links: 80, family: [] },
+    { id: 'Q2', name: 'Alexander III of Russia', links: 90, family: [] },
+    { id: 'Q3', name: 'Pope Gregory VII', links: 90, family: [] }
+  ];
+  assignKeys(people);
+  assert.deepEqual(people.map(p => p.key), ['Pope Alexander III', 'Alexander III', 'Gregory VII']);
+});
+
+test('build: Wikipedia and Wikidata together add fields, fully only in a subject already theirs', () => {
+  assert.deepEqual([...categoryFields(['19th-century_German_astronomers', 'People_from_Brunswick', 'Fellows_of_the_Royal_Society', 'English_dramatists_and_playwrights'])], ['astronomer', 'playwright']);
+  const gauss = { id: 'Q6722', fields: ['mathematician', 'physicist'], loose: [], groupFields: ['physicist', 'astronomer', 'mathematician'], filled: [] };
+  const democritus = { id: 'Q41980', fields: ['philosopher'], loose: [], groupFields: ['philosopher', 'mathematician'], filled: [] };
+  const camus = { id: 'Q34670', fields: ['philosopher', 'writer', 'poet', 'novelist'], loose: [], groupFields: ['writer', 'poet', 'novelist', 'philosopher'], filled: ['poet', 'novelist'] };
+  addCategoryFields([gauss, democritus, camus], {
+    Q6722: ['German_astronomers', 'German_mathematicians'],
+    Q41980: ['Ancient_Greek_mathematicians', 'Atomists'],
+    Q34670: ['French_novelists', 'French_philosophers']
+  });
+  assert.deepEqual(gauss.fields, ['mathematician', 'physicist', 'astronomer']);
+  assert.deepEqual([democritus.fields, democritus.loose], [['philosopher'], ['mathematician']], 'not a scientist first');
+  assert.deepEqual([camus.fields, camus.loose], [['philosopher', 'writer', 'novelist'], ['poet']], 'an "author" Wikipedia never calls a poet');
+});
+
+test('build: a one-word other name that is someone else\'s name is dropped', () => {
+  const christie = { name: 'Agatha Christie', label: 'Agatha Christie', forms: ['Christie', 'Miller', 'Mary Westmacott'] };
+  const miller = { name: 'Arthur Miller', label: 'Arthur Miller', forms: ['Miller'] };
+  dropBorrowedForms([christie, miller]);
+  assert.deepEqual(christie.forms, ['Christie', 'Mary Westmacott']);
+  assert.deepEqual(miller.forms, ['Miller']);
+});
+
+test('a field only Wikipedia and Wikidata add spares a wrong answer its point', () => {
+  const rows = [[41980, 'Democritus', 'Greek philosopher', -460, -370, 'gr', 'mathematician', 'philosopher', '', 60, '', '', 'ancient', '']];
+  const all = [...people, ...decode(rows)];
+  const round = { stages: [[{ type: 'category', value: 'Science' }, { type: 'era', value: 'ancient' }]] };
+  const game = newGame(round, all);
+  const democritus = submit(game, makeIndex(all), 'Democritus');
+  assert.equal(democritus.kind, 'loose');
+  assert.match(democritus.why, /listed as philosopher here/);
+  assert.equal(game.score, 0);
+});
+
 test('build: a one-word key whose whole name is rare in its questions is something else', async () => {
   const shiva = { id: 'Q9', name: 'Vandana Shiva', key: 'Shiva' };
   const kepler = { id: 'Q8963', name: 'Johannes Kepler', key: 'Kepler' };
@@ -389,7 +447,8 @@ test('people.js: every row is whole and uses known words', () => {
   }
   for (const p of all) {
     assert.ok(p.categories.length, `${p.name} has no subject`);
-    for (const code of [...p.nations, ...p.loose]) { assert.ok(NATIONS[code], `${p.name}: nation ${code}`); }
+    for (const code of p.nations) { assert.ok(NATIONS[code], `${p.name}: nation ${code}`); }
+    for (const code of p.loose) { assert.ok(NATIONS[code] || FIELDS[code], `${p.name}: loose ${code}`); }
     for (const code of p.fields) { assert.ok(FIELDS[code], `${p.name}: field ${code}`); }
     for (const movement of p.movements) { assert.ok(MOVEMENT_NAMES.has(movement), `${p.name}: movement ${movement}`); }
     assert.ok(Number.isInteger(p.questions) && p.questions >= 0, `${p.name}: questions`);

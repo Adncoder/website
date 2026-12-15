@@ -1,6 +1,6 @@
 // Builds the name game's list of people (client/kshsaa-names/people.js) from
-// Wikidata and qbreader.org. It only reads from those two sites and never
-// touches this site's database. From the repo root:
+// Wikidata, qbreader.org, and DBpedia. It only reads from those three sites and
+// never touches this site's database. From the repo root:
 //
 //   node tools/build-name-game.js                     build, reusing the cache
 //   node tools/build-name-game.js --refresh-wikidata  ask Wikidata again, keep the counts
@@ -26,6 +26,7 @@ import { FIXES } from '../client/kshsaa-names/fixes.js';
 const CACHE = new URL('../.name-game-cache/', import.meta.url);
 const OUT = new URL('../client/kshsaa-names/people.js', import.meta.url);
 const WIKIDATA = 'https://query.wikidata.org/sparql';
+const DBPEDIA = 'https://dbpedia.org/sparql';
 const QBREADER = 'https://www.qbreader.org/api/query';
 const AGENT = 'NameGameBuilder/1.0';
 const HIGH_SCHOOL = '2,3,4,5';
@@ -36,6 +37,7 @@ const FAMOUS = 100;
 // academic questions an actor, singer, or athlete must be the answer to (keepsEntertainer)
 const ASKED = 3;
 const BATCH = 150;
+const CATEGORY_BATCH = 50; // DBpedia gives 10,000 rows at most, and someone famous has 150 categories
 const WORKERS = 6;
 const PAUSE = 150; // ms between one worker's qbreader requests: well under its 20 a second
 
@@ -133,10 +135,11 @@ async function save (name, value) {
   await writeFile(new URL(name, CACHE), JSON.stringify(value));
 }
 
-async function sparql (query) {
+async function sparql (query, endpoint = WIKIDATA) {
+  const site = endpoint === WIKIDATA ? 'Wikidata' : 'DBpedia';
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(WIKIDATA, {
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'User-Agent': AGENT, Accept: 'application/sparql-results+json', 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ query, format: 'json' })
@@ -145,8 +148,8 @@ async function sparql (query) {
       throw new Error(`${response.status} ${(await response.text()).slice(0, 160)}`);
     } catch (error) {
       // a refusal, a timeout, or a connection cut off partway through an answer
-      if (attempt >= 5) { throw new Error(`Wikidata: ${error.message}`); }
-      console.log(`  Wikidata failed (${error.message.split('\n')[0]}); trying again`);
+      if (attempt >= 5) { throw new Error(`${site}: ${error.message}`); }
+      console.log(`  ${site} failed (${error.message.split('\n')[0]}); trying again`);
       await sleep(5000 * attempt);
     }
   }
@@ -235,6 +238,32 @@ async function details (ids, known) {
 }
 
 /**
+ * The English Wikipedia categories each person is filed under ("French Realist
+ * painters"), a batch at a time. They come from DBpedia's copy of Wikipedia,
+ * since Wikipedia itself allows only a few requests a minute. Its copy can be a
+ * year or two old, so an article may be there under an earlier title.
+ * @param {object[]} people - from classify()
+ * @param {Object<string, string[]>} known - id -> categories, so far
+ */
+async function wikipediaCategories (people, known) {
+  const todo = people.filter(person => person.wiki && !known[person.id]);
+  const resource = title => `<http://dbpedia.org/resource/${title.replace(/["<>\\^`{|}]/g, encodeURIComponent)}>`;
+  for (let start = 0; start < todo.length; start += CATEGORY_BATCH) {
+    const batch = todo.slice(start, start + CATEGORY_BATCH);
+    const rows = await sparql(`SELECT DISTINCT ?id ?category WHERE {
+      VALUES (?title ?id) { ${batch.map(({ id, wiki }) => `(${resource(wiki)} "${id}")`).join(' ')} }
+      { ?title <http://purl.org/dc/terms/subject> ?category }
+      UNION { ?title <http://dbpedia.org/ontology/wikiPageRedirects>/<http://purl.org/dc/terms/subject> ?category } }`, DBPEDIA);
+    for (const { id } of batch) { known[id] = []; }
+    for (const row of rows) { known[row.id.value].push(decodeURIComponent(row.category.value.split('/Category:').pop())); }
+    console.log(`  categories: ${Math.min(start + CATEGORY_BATCH, todo.length)} of ${todo.length}`);
+    await save('wikicats.json', known);
+    await sleep(300);
+  }
+  return known;
+}
+
+/**
  * The lifespan in a description's parentheses, "(1571–1630)" or "(c. 495 –
  * c. 430 BC)", the last one first, skipping a reign or years active:
  * "(839-888) (r. 881-887)". People wrote these in the calendar of the day,
@@ -286,6 +315,38 @@ function stripParticles (name) {
   return words.join(' ');
 }
 
+/**
+ * The name to show: the English Wikipedia article's title, which is the name
+ * English writing uses, over Wikidata's label, which can be a transliteration
+ * or another language's name ("A. Kollontaĭ", "Kuan Yew Lee", "Francesc Ferran
+ * of Austria"). The title loses a disambiguation ("(painter)") and a peerage
+ * in the family name (", 1st Viscount Nelson", not "Duke of Wellington"). The
+ * label stays when the title only adds to it: a country ("Edward I of
+ * England" over "Edward I") or middle names ("Ludwig von Köchel" over "Ludwig
+ * Ritter von Köchel"), unless it is one name that needs its place ("Clement
+ * of Rome").
+ * @param {string} label - Wikidata's
+ * @param {string} wiki - the English Wikipedia title, underscored
+ */
+export function englishName (label, wiki) {
+  const peerage = text => text.replace(/^(.+? (\S+)), (\d+(st|nd|rd|th) )?(Baron|Baroness|Viscount|Earl|Lord|Lady) \2$/, '$1').replace(/, (\d+(st|nd|rd|th) )?Baronet$/, '');
+  const title = peerage(String(wiki ?? '').replace(/_/g, ' ').replace(/\s*\(.*\)$/, '').trim());
+  const shown = peerage(String(label ?? ''));
+  if (!title || !LATIN.test(title.replace(/,/g, '')) || / in (Islam|Judaism|Christianity)$/.test(title)) { return shown; }
+  const titleWords = plain(title).split(' ');
+  const labelWords = plain(shown).split(' ');
+  if (plain(title) === plain(shown) || plain(shown).startsWith(`${plain(title)} of `)) { return shown; }
+  // Pope Alexander III, so that "Alexander III" is the tsar
+  if (/^(Pope|Antipope) /.test(title)) { return title; }
+  if (titleWords.length > labelWords.length && !/^\S+ [IVXLC]+$/.test(shown) && labelWords.every(word => titleWords.includes(word)) && (labelWords.length > 1 || !/ (of|the) /.test(title))) { return shown; }
+  // a title's ", Marquis of Vauban" or ", King of Scotland" is for a bare name
+  // and numeral ("Henry IV"); otherwise the name questions use is the label's
+  if (title.includes(',') && !/^\S+ [IVXLC]+$/.test(shown)) { return shown; }
+  // letters plain() can't read (Đ in "Lê Đức Thọ") would make the name untypable
+  if (plain(title).replace(/ /g, '').length < title.replace(/[^\p{L}]/gu, '').length && /^[A-Za-z .'-]+$/.test(shown)) { return shown; }
+  return title;
+}
+
 /** The names, besides the whole name, a typed answer may use. */
 function formsOf (person) {
   const forms = new Set();
@@ -295,7 +356,7 @@ function formsOf (person) {
   }
   // a one-word name counts only when it's part of the whole name ("Tycho"), not
   // a nickname ("Freddie" for A. J. Ayer), which could cost a point elsewhere
-  const parts = new Set([...plain(person.name).split(' '), ...person.family.map(plain)]);
+  const parts = new Set([...plain(person.name).split(' '), ...plain(person.label).split(' '), ...person.family.map(plain)]);
   const aliases = person.aliases
     .filter(alias => /^[\p{Script=Latin}.'’\- ]+$/u.test(alias) && alias.split(' ').length <= 4 && alias.length >= 3 && alias.length <= 40)
     .filter(alias => alias !== alias.toUpperCase())
@@ -303,6 +364,8 @@ function formsOf (person) {
     .sort((a, b) => a.length - b.length)
     .slice(0, 4);
   for (const alias of aliases) { forms.add(alias); }
+  // Wikidata's own name still counts when the title is shown instead
+  if (person.label && LATIN.test(person.label)) { forms.add(person.label); }
   forms.delete(person.name);
   return [...forms].filter(Boolean);
 }
@@ -315,6 +378,7 @@ function formsOf (person) {
  */
 export function classify (id, candidate, raw) {
   if (!raw?.name || /^Q\d+$/.test(raw.name)) { return null; }
+  const name = englishName(raw.name, raw.wiki);
   const read = readDescription(raw.description);
   const text = plain(raw.description);
   const fromGroups = [...new Set(candidate.groups.map(group => GROUP_FIELD[group]))];
@@ -373,15 +437,20 @@ export function classify (id, candidate, raw) {
 
   return {
     id,
-    name: raw.name,
+    name,
+    label: raw.name,
     description: raw.description,
     born: years.born,
     died: years.died,
     nations,
     loose: loose.filter(code => !nations.includes(code)),
     fields,
+    groupFields: fromGroups,
+    // the fields Wikidata's occupations filled in for a general word, not
+    // the description's own
+    filled: fields.filter(code => !read.fields.includes(code) && !read.fields.some(own => FIELDS[own].also === code)),
     movements: movementsOf([...raw.movements, raw.description]),
-    forms: formsOf(raw),
+    forms: formsOf({ ...raw, name, label: raw.name }),
     wiki: raw.wiki,
     hint,
     links: candidate.links,
@@ -420,9 +489,14 @@ const LATIN = /^[\p{Script=Latin}.'’\- ]+$/u;
  * ("Kopernikus", "van Wesel").
  */
 function nameParts (person) {
-  const name = person.name.replace(/\s*\(.*\)$/, '').trim();
+  // "Pope Gregory VII" is Gregory VII in questions
+  const name = person.name.replace(/\s*\(.*\)$/, '').replace(/^(Pope|Antipope) /, '').trim();
   const words = plain(name).split(' ');
   if (words.length === 1) { return { candidate: name, word: words[0] }; }
+  // "Gregory VII", "Charles V, Holy Roman Emperor": the name and numeral, which
+  // another of that name shares (Pope Alexander III, Alexander III of Russia)
+  const regnal = name.match(/^([^\s,]+ [IVXLC]+)(,|$)/);
+  if (regnal) { return { candidate: regnal[1], word: plain(regnal[1]) }; }
   // "Louis the German", "Charles the Simple": only the whole name is theirs
   if (/\sthe\s/i.test(name)) { return { candidate: null, word: null }; }
   // "Louis XIV of France", "Augustine of Hippo": known by what comes before "of"
@@ -486,15 +560,19 @@ export function assignKeys (people, words = new Set()) {
     }
   }
   const owner = new Map();
+  // a pope leaves a shared name and numeral to the ruler, since questions
+  // say "Pope Alexander III" and plain "Alexander III" for the tsar
+  const pope = person => /^(Pope|Antipope) /.test(person.name);
   for (const [word, list] of sharers) {
-    const sorted = [...list].sort((a, b) => b.links - a.links);
+    const rivals = word.includes(' ') && list.some(person => !pope(person)) ? list.filter(person => !pope(person)) : list;
+    const sorted = [...rivals].sort((a, b) => b.links - a.links);
     if (sorted.length === 1 || sorted[0].links >= 2 * sorted[1].links) { owner.set(word, sorted[0].id); }
   }
   for (const [person, { candidate, word }] of parts) {
     const fixed = FIXES[person.id]?.key;
     const clash = COMMON.has(word) || PLACE_WORDS.has(word) || words.has(word) || someoneElsesFirst(word, person);
     const ours = candidate && !clash && owner.get(word) === person.id;
-    person.key = clean(fixed ?? (ours ? candidate : wholeName(person)));
+    person.key = clean(fixed ?? (ours ? candidate : emperor(person) ?? wholeName(person)));
     // a one-word name that isn't theirs alone ("Mark", a 4th-century pope) has
     // no longer name to fall back on, so its count says nothing about them
     person.uncountable = !fixed && !ours && !person.key.includes(' ');
@@ -503,6 +581,15 @@ export function assignKeys (people, words = new Set()) {
 
 // a name ending in "." never matches qbreader's whole-word search
 const clean = name => name.trim().replace(/[^\p{L}\p{N}]+$/u, '');
+
+/**
+ * "Emperor Henry IV", the way questions tell a Holy Roman Emperor from the
+ * kings who share his name and numeral.
+ */
+function emperor (person) {
+  const title = person.name.match(/^(\S+ [IVXLC]+), Holy Roman Emperor$/);
+  return title ? `Emperor ${title[1]}` : null;
+}
 
 /** The whole name, without a "(disambiguation)" or a "Jr.", which questions often leave off. */
 function wholeName (person) {
@@ -674,7 +761,15 @@ async function main () {
   const stars = new Set(entertainers.filter(person => !keepsEntertainer(person, counts[`answer:${answerName(person)}`])));
   console.log(`  ${entertainers.length - stars.size} of ${entertainers.length} kept`);
 
-  const kept = await writePeople(people.filter(person => !stars.has(person)));
+  const asked = people.filter(person => !stars.has(person) && isAsked(person));
+
+  console.log('What Wikipedia files them under (DBpedia)');
+  const categories = await wikipediaCategories(asked, await load('wikicats.json', {}));
+  addCategoryFields(asked, categories);
+  addScottish(asked, categories);
+  dropBorrowedForms(asked);
+
+  const kept = await writePeople(asked);
   console.log(`${kept} kept: in a high school, college, or open question, or in ${FAMOUS}+ Wikipedias`);
   console.log(`Wrote ${OUT.pathname}`);
 }
@@ -698,6 +793,131 @@ async function englishWords (people, counts) {
   return new Set(common.filter(name => counts[`lower:${plain(name)}`] >= counts[name] / 4).map(name => plain(name)));
 }
 
+/** Whether a question names someone (`hs`, `deep`), or they're famous enough to count anyway. */
+function isAsked (person) {
+  return person.hs > 0 || person.deep > 0 || person.deep === -1 || person.links >= FAMOUS;
+}
+
+/**
+ * The fields Wikipedia's categories name ("19th-century German astronomers",
+ * "English dramatists and playwrights"), outside History: rulers and soldiers
+ * come from descriptions, where "personnel" and "officers" mean little.
+ * @param {string[]} categories
+ * @returns {Set<string>} field codes
+ */
+export function categoryFields (categories) {
+  const found = new Set();
+  for (const category of categories) {
+    const words = plain(category.replace(/_/g, ' ')).split(' ');
+    if (words.some(word => CATEGORY_NOT_WORK.has(word))) { continue; }
+    for (let n = Math.min(3, words.length); n >= 1; n--) {
+      const code = PLURAL_FIELDS.get(words.slice(-n).join(' '));
+      if (code) {
+        found.add(code);
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+// categories about where someone was from, studied, or belonged, not their work
+const CATEGORY_NOT_WORK = new Set(['by', 'from', 'of', 'in', 'to', 'at', 'for', 'with', 'descent', 'fictional', 'alumni', 'people', 'members', 'recipients', 'fellows', 'students', 'winners', 'nominees', 'works', 'burials', 'emigrants', 'immigrants', 'expatriates']);
+
+/** Each field's words as category names put them ("astronomers", "dramatists and playwrights"). */
+const PLURALS = new Map([
+  ...Object.entries(FIELDS).flatMap(([code, field]) => field.words.flatMap(word => {
+    const phrase = plain(word);
+    return [phrase + 's', phrase.replace(/y$/, 'ies'), phrase.replace(/man$/, 'men')].filter(plural => plural !== phrase).map(plural => [plural, code]);
+  })),
+  ['dramatists and playwrights', 'playwright'],
+  ['conductors music', 'performer'],
+  ['monarchs', 'ruler'],
+  ['prime ministers', 'politician']
+]);
+const PLURAL_FIELDS = new Map([...PLURALS].filter(([, code]) => FIELDS[code].category !== 'History'));
+
+/**
+ * Adds the fields that two sources agree on beyond the description's first
+ * two: Wikidata's occupations and Wikipedia's categories. Gauss is described
+ * as a "German mathematician and physicist", but both call him an astronomer.
+ * Such a field counts fully only in a subject the description already gives
+ * them; outside it (Democritus the mathematician), or as a performer (Debussy
+ * at the piano), it fits loosely: no points, and no penalty. The same goes
+ * the other way for a field Wikidata filled in for a general word ("author",
+ * "artist", "polymath"): Wikipedia must file them so too, or it fits only
+ * loosely (Camus the "author" is a novelist and playwright, not a poet).
+ * @param {object[]} people - from classify()
+ * @param {Object<string, string[]>} categories - from wikipediaCategories()
+ */
+export function addCategoryFields (people, categories) {
+  for (const person of people) {
+    const filed = categoryFields(categories[person.id] ?? []);
+    const unconfirmed = filed.size ? (person.filled ?? []).filter(code => !filed.has(code) && FIELDS[code].category !== 'History') : [];
+    // never all of them, which would leave someone with no subject
+    if (unconfirmed.length && person.fields.some(code => !unconfirmed.includes(code) && FIELDS[code].category !== 'History')) {
+      person.fields = person.fields.filter(code => !unconfirmed.includes(code));
+      person.loose.push(...unconfirmed.filter(code => !person.loose.includes(code)));
+    }
+    const subjects = new Set(categoriesOf(person.fields));
+    for (const code of person.groupFields ?? []) {
+      if (!code || !filed.has(code) || person.fields.includes(code) || person.loose.includes(code)) { continue; }
+      if (code !== 'performer' && subjects.has(FIELDS[code].category)) {
+        person.fields.push(code);
+      } else {
+        person.loose.push(code);
+      }
+    }
+    for (const code of [...person.fields]) {
+      const wider = FIELDS[code].also;
+      if (wider && !person.fields.includes(wider)) { person.fields.push(wider); }
+    }
+  }
+}
+
+/**
+ * Adds Scottish to a "British" description where Wikipedia files their work
+ * as Scottish ("Scottish chemists"): Thomas Graham, Henry Raeburn, Arthur
+ * Balfour.
+ * @param {object[]} people - from classify()
+ * @param {Object<string, string[]>} categories - from wikipediaCategories()
+ */
+export function addScottish (people, categories) {
+  for (const person of people) {
+    if (!person.nations.includes('gb') || person.nations.includes('sct')) { continue; }
+    const scottish = (categories[person.id] ?? []).some(category => {
+      const words = plain(category.replace(/_/g, ' ')).split(' ');
+      if (!words.includes('scottish') || words.some(word => CATEGORY_NOT_WORK.has(word))) { return false; }
+      return [1, 2].some(n => PLURALS.has(words.slice(-n).join(' ')));
+    });
+    if (scottish) {
+      person.nations.push('sct');
+      person.loose = person.loose.filter(code => code !== 'sct');
+    }
+  }
+}
+
+/**
+ * Takes away the one-word other names that are someone else's name in the
+ * list: Agatha Christie was born Miller, but "Miller" is Arthur Miller, and
+ * Ada Lovelace's "Byron" is her father. Her whole other names still count.
+ * @param {object[]} people - from classify()
+ */
+export function dropBorrowedForms (people) {
+  const own = person => new Set([...plain(person.name).split(' '), ...plain(person.label).split(' ')]);
+  const named = new Map();
+  for (const person of people) {
+    for (const word of own(person)) { named.set(word, (named.get(word) ?? 0) + 1); }
+  }
+  for (const person of people) {
+    const mine = own(person);
+    person.forms = person.forms.filter(form => {
+      const word = plain(form);
+      return word.includes(' ') || mine.has(word) || !named.has(word);
+    });
+  }
+}
+
 /** Everyone the build keeps from what Wikidata said, each with the name to count by. */
 export function classifyAll (found, known) {
   // a `drop` in fixes.js leaves someone out here too, so their name takes no
@@ -714,14 +934,15 @@ export function classifyAll (found, known) {
  */
 export async function writePeople (people) {
   const kept = people
-    .filter(person => person.hs > 0 || person.deep > 0 || person.deep === -1 || person.links >= FAMOUS)
+    .filter(isAsked)
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  const header = `// The name game's people, made by tools/build-name-game.js from Wikidata and
-// qbreader.org on ${new Date().toISOString().slice(0, 10)}. Don't edit by hand: put fixes in fixes.js.
+  const header = `// The name game's people, made by tools/build-name-game.js from Wikidata,
+// qbreader.org, and DBpedia on ${new Date().toISOString().slice(0, 10)}. Don't edit by hand: put fixes in fixes.js.
 // Each row: Wikidata number, name, description, born, died, nationalities,
-// other nationalities (citizenship or birthplace, which spare a wrong answer
-// its point but don't count), fields, movements, high school questions,
-// other names that count, English Wikipedia title when it isn't the name,
+// what fits loosely (a citizenship or birthplace, or a field only Wikipedia
+// and Wikidata add, which spare a wrong answer its point but don't count),
+// fields, movements, high school questions, other names that count, English
+// Wikipedia title when it isn't the name,
 // "ancient" or "medieval" when the description says so, the name the
 // questions were counted by when it isn't the whole name, and for someone in
 // no high school question, how many college and open questions name them
