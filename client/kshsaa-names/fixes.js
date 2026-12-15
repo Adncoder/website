@@ -27,6 +27,21 @@ export const FIXES = {
   Q9077: { nations: '', hint: 'ancient' },
   // Claude Michel, the sculptor everyone calls Clodion
   Q2979538: { key: 'Clodion', forms: 'Clodion' },
+  // the name and numeral questions use, though other rulers share it
+  Q102140: { key: 'Henry II' }, // of England, Becket's king
+  Q185126: { key: 'Mithridates VI' },
+  // the name questions use, where the title's is longer or another's
+  Q43063: { key: 'Franz Ferdinand' },
+  Q166092: { key: 'Cavour' },
+  Q60429: { key: 'Raman' },
+  Q44091: { key: 'Saint Dominic' },
+  Q133060: { key: 'Barents' },
+  Q310146: { key: "Charles d'Orléans" },
+  // the last word is mostly something else: Santo Domingo, the Island of
+  // Doctor Moreau, Santa Cruz
+  Q130853: { key: 'Plácido Domingo' },
+  Q203828: { key: 'Gustave Moreau' },
+  Q183074: { key: 'Juana Inés de la Cruz' },
 
   // Actors first, but asked as filmmakers and writers: two answers each, in
   // film and literature questions, against the build's three.
@@ -76,6 +91,8 @@ export const FIXES = {
 
   // Fields the description put wrong, or a general word filled from
   // Wikidata's occupations
+  Q207478: { fields: 'psychologist' }, // Alfred Binet: "inventor of the first usable intelligence test"
+  Q1470: { fields: 'painter printmaker' }, // M. C. Escher, a "graphic artist"
   Q633: { fields: 'composer' }, // Neil Young: "singer, songwriter and filmmaker"
   Q157191: { fields: 'performer' }, // Marcel Marceau: "mime artist" made him a painter
   Q337325: { fields: 'mathematician' }, // Sam Loyd: "chess composer" made him a composer
@@ -179,7 +196,7 @@ export const FIXES = {
   Q205485: { born: 1757 }, // George Vancouver
   Q43107: { born: 244, died: 311 }, // Diocletian
   Q8778: { died: 216 }, // Galen
-  Q177847: { born: 125 }, // Lucian of Samosata
+  Q177847: { born: 125, nations: 'sy gr' }, // Lucian of Samosata, who wrote in Greek
   Q37151: { born: -544, died: -496 }, // Sun Tzu
   Q153238: { born: 1898 }, // Leó Szilárd
   Q238960: { born: 1788, died: 1812 }, // Sacagawea
@@ -231,7 +248,7 @@ export const FIXES = {
   Q103314: { born: 664 }, // Pope Constantine
   Q334457: { died: 115 }, // Dio Chrysostom
   Q173071: { born: 1060 }, // Honorius II
-  Q251259: { born: 1105 }, // Ibn Tufayl
+  Q251259: { born: 1105, nations: 'arab es' }, // Ibn Tufayl, of al-Andalus
   Q123088: { born: 1537 }, // Ismail II
   Q221522: { born: 1345 }, // John of Nepomuk
   Q172916: { born: 1215 }, // John XXI
@@ -257,7 +274,7 @@ export const FIXES = {
 
   // No years, and no word in the description that dates them
   Q9181: { hint: 'ancient' }, // Abraham
-  Q63070: { hint: 'ancient' }, // Mary Magdalene
+  Q63070: { hint: 'ancient', fields: 'cleric' }, // Mary Magdalene, no "theologian"
   Q35811: { hint: 'ancient', nations: 'ir' }, // Zoroaster
   Q715607: { hint: 'ancient', nations: 'in' }, // Valmiki
   Q192358: { hint: 'ancient' }, // Hermes Trismegistus
@@ -296,7 +313,7 @@ export const FIXES = {
   Q43939: { nations: 'it gb' }, // Anselm of Canterbury, born in Aosta, a "Frenchman"
   Q229286: { nations: 'fr' }, // Jeanne d'Albret, queen of Navarre
   Q152428: { nations: 'at fr' }, // Eugene of Savoy, Austria's general
-  Q32500: { nations: 'es be' }, // Charles V, king of Spain, born in Ghent
+  Q32500: { nations: 'es be', key: 'Charles V' }, // Charles V, king of Spain, born in Ghent; not Charles V of France
   Q34943: { nations: 'gr rome' }, // Ptolemy
   Q168261: { nations: 'gr eg' }, // Ptolemy I Soter, Macedonian
   Q298860: { nations: 'gr' }, // Hippasus, an "Italian"
@@ -344,5 +361,64 @@ export const FIXES = {
   Q485131: { nations: 'kr' }, // Queen Seondeok of Silla
   Q57655: { nations: 'arab' }, // Mohammed bin Rashid Al Maktoum
   Q930085: { nations: 'ca us' }, // Manly P. Hall
-  Q567959: { nations: 'ua ro' } // Peter Mogila, Metropolitan of Kyiv, a "Pole"
+  Q567959: { nations: 'ua ro' }, // Peter Mogila, Metropolitan of Kyiv, a "Pole"
+
+  // Found 2026-12-14 against Wikipedia's categories and opening lines: a
+  // second country the description leaves out, or the wrong one
+  Q80900: { nations: 'us' }, // Pearl S. Buck, a "Chinese" Nobel winner
+  Q3847080: { nations: 'tw' }, // Lai Ching-te
+  Q233984: { nations: 'tw' }, // Tsai Ing-wen
+  Q223542: { nations: 'za us' }, // Allan Cormack
+  Q188120: { nations: 'jp us' }, // Yoichiro Nambu
+  Q181369: { nations: 'cn us' }, // Chen-Ning Yang
+  Q204078: { nations: 'gb sct us' }, // Angus Deaton
+  Q3109110: { nations: 'us' }, // Gloria Anzaldúa, a Chicana writer, "Mexican"
+  Q214407: { nations: 'ci' }, // Félix Houphouët-Boigny, a "Frenchman"
+  Q192780: { nations: 'jo' }, // Abdullah I of Jordan, a "Turk"
+  Q294365: { nations: 'jo' }, // Talal of Jordan, a "Turk"
+  Q146906: { nations: 'jo' }, // Hussein of Jordan
+  Q84423: { nations: 'at il' }, // Martin Buber, a "German"
+  Q367635: { nations: 'ru us' }, // Otto Struve
+  Q57222: { nations: 'de' }, // Georg Wilhelm Steller, German in Russia's service
+  Q447071: { nations: 'fi se' }, // Anders Johan Lexell, Finnish-Swedish, a "Russian"
+  Q159933: { nations: 'ro md' }, // Dimitrie Cantemir, Prince of Moldavia, a "Russian"
+  Q229875: { nations: 'fr' }, // Hortense de Beauharnais, a "Dutch" queen
+  Q5351: { nations: 'fr' }, // William IX of Aquitaine
+  Q353: { nations: 'fr es' }, // Blanche of Castile
+  Q360366: { nations: 'gr sy' }, // Nicomachus
+  Q436634: { nations: 'gr sy' }, // Cassius Longinus
+  Q190368: { nations: 'gr rome' }, // Appian, a Greek historian of Rome
+  Q185223: { nations: 'gr rome' }, // Cassius Dio
+  Q134189: { nations: 'gr rome' }, // Plotinus
+  Q170472: { nations: 'gr eg' }, // Origen
+  Q310173: { nations: 'gr eg' }, // Ammonius Saccas
+  Q2274948: { nations: 'gr rome' }, // Philostratus
+  Q370077: { nations: 'gb ie' }, // John Stewart Bell, from Belfast
+  Q78504: { nations: 'at gb' }, // Ernst Gombrich
+  Q113775: { nations: 'at us' }, // Frederick Kiesler
+  Q213637: { nations: 'at us' }, // Herbert Bayer
+  Q535833: { nations: 'pl us' }, // Samuel Eilenberg
+  Q92628: { nations: 'lv us' }, // Juris Hartmanis
+  Q66162: { nations: 'hu us' }, // Thomas Szasz
+  Q70532: { nations: 'de us' }, // Hans Dehmelt
+  Q17520: { nations: 'ie us' }, // Kathleen Antonelli, of the ENIAC
+  Q285062: { nations: 'gb us' }, // M. Stanley Whittingham
+  Q562952: { nations: 'gb au' }, // Michael Halliday
+  Q380207: { nations: 'pt us' }, // António Damásio
+  Q313852: { nations: 'bg fr' }, // Tzvetan Todorov
+  Q188570: { nations: 'ru pl' }, // Felix Dzerzhinsky
+  Q358885: { nations: 'ru' }, // Maximilian Voloshin, a Russian poet, "Ukrainian"
+  Q435709: { nations: 'ru ua' }, // Nikolay Zelinsky
+  Q116309: { nations: 'ge ru' }, // Nikolai Marr
+  Q1358703: { nations: 'ge ru' }, // Zurab Tsereteli
+  Q255253: { nations: 'ua ru fr' }, // Marie Bashkirtseff
+  Q362081: { nations: 'rs' }, // Petar II Petrović-Njegoš, Montenegro's poet-prince
+  Q470795: { nations: 'arab es' }, // al-Bitruji, of al-Andalus
+  Q455925: { nations: 'ma' }, // Ibn Tumart, a Berber
+  Q307365: { nations: 'ir' }, // Abdul Qadir Gilani, from Gilan
+  Q558205: { nations: 'ir' }, // Khwaja Abdullah Ansari, of Herat
+  Q347871: { nations: 'ch at' }, // Sigismond Thalberg
+  Q710381: { nations: 'gb sct au' }, // Robert McNaught
+  Q363965: { nations: 'gb za' }, // Robert Innes
+  Q16864498: { nations: 'in us' } // Zarina Hashmi
 };

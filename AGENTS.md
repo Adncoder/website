@@ -162,7 +162,7 @@ redeploy.
 | `routes/kshsaa-spanish.js` | Spanish practice |
 | `routes/kshsaa-math.js`, `client/kshsaa-math/` | Math practice (`/kshsaa-math/`): a static page like Spanish practice, with physics as its own mode. `skills.js` lists every drill (one file per topic in `drills/`), `exact.js` reads and marks typed answers, `formulas.js` is the formula sheet and its flashcards, `anzan.js` makes flash anzan runs, `progress.js` keeps progress in the browser |
 | `routes/kshsaa-names.js`, `client/kshsaa-names/` | The name game (`/kshsaa-names/`): a static page like Math practice. `vocab.js` holds the subjects, fields, nationalities, and movements and reads Wikidata descriptions into them, `game.js` is the rules (who fits, typed names, points, rounds), `people.js` is the built list of people, `fixes.js` hand fixes laid over it, `app.js` the page |
-| `tools/build-name-game.js` | Builds `client/kshsaa-names/people.js` from Wikidata and qbreader.org. It only reads those two sites, never this site's database, and caches what they answer in `.name-game-cache/` (gitignored) |
+| `tools/build-name-game.js` | Builds `client/kshsaa-names/people.js` from Wikidata, qbreader.org, and DBpedia. It only reads those three sites, never this site's database, and caches what they answer in `.name-game-cache/` (gitignored) |
 | `routes/kshsaa-anki.js` | The Anki leaderboard (`/kshsaa-anki`): the board and the Season Belt; player codes, prizes, a month's minimum days, season dates, and who sits out the race for the stats password; the add-on's `/sync`; and the add-on download (`/kshsaa-anki/addon`) |
 | `server/kshsaa/anki-board.js` | The leaderboard's numbers: weeks and months and a month's minimum days, the coach's seasons, checking what an add-on sends and which stored days it changes, the cards a fast day counts, ranks and streaks, the Season Belt, codes and their hashes |
 | `server/kshsaa/anki-addon/` | The Anki add-on, in Python: `stats.py` counts each day from Anki's review log, `client.py` sends the counts, `__init__.py` wires both into Anki. `test_stats.py` tests the counting and stays out of the download |
@@ -615,8 +615,9 @@ team plays the same one.
   A name it doesn't know costs nothing, since the list may just lack them, and
   neither does a typo that is only a near miss of someone who doesn't fit.
 - A name that fits only loosely scores nothing and costs nothing: a
-  citizenship or birthplace for a nationality (Einstein for "American"), or
-  any working year for an era (Copernicus for the 15th century).
+  citizenship or birthplace for a nationality (Einstein for "American"), any
+  working year for an era (Copernicus for the 15th century), or a field only
+  Wikidata and Wikipedia add (Democritus for "mathematician").
 
 **Who fits:**
 - **Eras.** Someone worked in a century if at least ten of their working years
@@ -642,7 +643,8 @@ team plays the same one.
 - **Nationalities** come from the Wikidata description, as quizbowl says them
   ("Flemish painter", "German-born theoretical physicist"), country names
   included ("King of France"). Only with none there do citizenship and
-  birthplace decide. Beethoven is German, not Austrian.
+  birthplace decide. Beethoven is German, not Austrian. A British person is
+  also Scottish when a Wikipedia category says so (Henry Raeburn).
 - **Fields** are the description's first two (`readDescription` in
   `vocab.js`). A general word takes the specific fields Wikidata gives in its
   subject: Tolstoy the "author" is a novelist, Michelangelo the "artist" a
@@ -650,15 +652,24 @@ team plays the same one.
   "polymath" takes everything but politics, though Wikidata calls Galileo a
   politician. At each word the longest phrase wins, of fields and
   nationalities alike: "General Secretary" is a politician, not a general,
-  and a "Saint Lucian poet" is no saint.
+  and a "Saint Lucian poet" is no saint. A field Wikidata adds counts only
+  when a Wikipedia category (from DBpedia) agrees and its subject is already
+  theirs (Gauss the astronomer). Otherwise it fits loosely (Camus the poet).
 - **Movements** come from Wikidata's movement and from the description
   ("Italian Renaissance mathematician"), named by `MOVEMENTS` in `vocab.js`.
+
+**Names shown** are the English Wikipedia title (`englishName`), without a
+disambiguation or a peerage that repeats the surname: Lee Kuan Yew, not
+Wikidata's "Kuan Yew Lee"; Canaletto; Pope Alexander III. Wikidata's label
+stays when the title only adds words to it (Ludwig von Köchel, not "Ludwig
+Ritter von Köchel").
 
 **Typed names** (`makeIndex`, `lookUp`) match whole names, family names,
 Wikidata's other names, a last name ("Aquinas"), and a first name nobody else
 in the list has ("Tycho"), ignoring case, accents, and punctuation. Wikidata's
 one-word nicknames are left out, since "Freddie" for A. J. Ayer would cost
-someone a point. Typos are forgiven: none up to 4 letters, one up to 8, two
+someone a point, and so is a one-word other name that is part of someone
+else's name ("Miller" for Agatha Christie). Typos are forgiven: none up to 4 letters, one up to 8, two
 after that. A name several people share goes to one who fits, the most-asked
 first.
 
@@ -689,7 +700,9 @@ just under the line (Greta Gerwig, Raj Kapoor).
 Questions are counted by one name (`key`, `assignKeys` in the build), as a
 whole word, ignoring case and accents: the English name's last word
 ("Copernicus", never Wikidata's "Kopernikus"), what comes before "of" for a
-ruler ("Elizabeth I"), or the family name that comes first ("Mao"). The whole
+ruler ("Elizabeth I", and "Emperor Henry IV" for a Holy Roman Emperor), or
+the family name that comes first ("Mao"). A pope leaves a shared name and
+numeral to the ruler and counts by "Pope Alexander III". The whole
 name counts instead, without a "Jr.", whenever that word isn't theirs alone:
 - an epithet ("Louis the German"),
 - a word in someone else's name, unless they are twice as famous as everyone
@@ -722,6 +735,9 @@ English Wikipedia categories (from DBpedia) and settled each disagreement
 with the article's opening: about 300 fixes, most of them dates, fields from
 a description's wording ("inventor of set theory", "gardener of King Louis
 XIV"), and nationalities from a place ("against the Italian occupation").
+The 2026-12-14 check fixed names and counts from Wikidata's labels (Isaac
+Babel had 0 questions; Ernst Abbe had the word "abbé"'s 91) and about 60
+nationalities, mostly émigrés and ancient Greek authors.
 
 ### Anki leaderboard
 
