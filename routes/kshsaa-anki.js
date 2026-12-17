@@ -408,10 +408,13 @@ ${KSHSAA_HEAD}
  .periodbar .label{font-weight:600;min-width:12rem;text-align:center}
  .board{width:100%;border-collapse:collapse}
  .board th{font-size:.75rem;color:#5d6b82;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid #e1e6ef}
+ .board th.sortable{cursor:pointer;user-select:none}
+ .board th.sortable:hover,.board th.sorted{color:#1f2733}
+ .sortarrow{font-size:.7em;margin-left:.25em}
  .board td{padding:9px 8px;border-bottom:1px solid #eef1f6}
  .board .num{text-align:right;font-variant-numeric:tabular-nums}
  .board tr.me td{background:#eef4ff}
- .board td.cards{font-weight:700;font-size:1.05rem}
+ .board td.sorted{font-weight:700;font-size:1.05rem}
  .met{background:#d8f3df;color:#14632d;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap}
  .met-key{color:#14632d;font-weight:600}
  .rank{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;font-weight:700;font-size:.85rem;background:#eef1f6;color:#4a5b7d}
@@ -528,7 +531,8 @@ const fmt = n => Number(n || 0).toLocaleString('en-US');
 const dayLabel = key => new Date(key + 'T00:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const longDay = key => new Date(key + 'T00:00:00Z').toLocaleString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 const monthName = key => new Date(key + 'T00:00:00Z').toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
-const STATE = { period: 'month', back: 0, manage: false };
+// the board opens sorted by cards, the prize order; data is the board on screen
+const STATE = { period: 'month', back: 0, manage: false, sort: { key: 'reviews', dir: -1 }, data: null };
 const seasonButton = document.querySelector('[data-period="season"]');
 // the Season Belt: a strap with a gold plate in the middle and one each side
 const BELT = '<svg class="belt-icon" viewBox="0 0 64 28" aria-hidden="true">' +
@@ -589,8 +593,81 @@ function drawBelt (b) {
     '<div class="holder">' + line + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>';
 }
 
+// The board's stat columns. phone: shown on phones as well; value: what the
+// column sorts and ranks by, when it is not the player's own number.
+function columnsFor (d) {
+  const need = d.minDays;
+  // phones have room for minutes or days: a month shows days, green once they
+  // reach its minimum, other boards minutes, and a board sorted by one shows it
+  const minutes = STATE.sort.key === 'minutes' || (STATE.sort.key !== 'days' && !need);
+  return [
+    { key: 'reviews', label: 'Cards', phone: true, show: p => fmt(p.reviews) },
+    { key: 'minutes', label: 'Minutes', phone: minutes, show: p => fmt(p.minutes) },
+    { key: 'days', label: 'Days', phone: !minutes, show: p => (need && p.days >= need ? '<span class="met" title="' + need + ' days reached">' + p.days + ' ✓</span>' : p.days) },
+    { key: 'newCards', label: 'New', show: p => fmt(p.newCards) },
+    { key: 'best', label: 'Best day', show: p => fmt(p.best) },
+    d.period === 'season' && { key: 'beltDays', label: 'Belt days', value: p => (p.sitsOut ? null : p.beltDays), show: p => (p.sitsOut ? '' : p.beltDays || '') },
+    { key: 'streak', label: 'Streak', phone: true, show: p => (p.streak ? p.streak + ' d' : '') }
+  ].filter(Boolean);
+}
+
+// The players in the order of the sorted column, each ranked by it: ties
+// share a rank, and a player with none there has none. Ties sit in card order,
+// and a player the column leaves out (sitting out the belt) sits last either way.
+function sortBoard (players, col) {
+  const value = col.value || (p => p[col.key]);
+  const top = players.filter(p => value(p) > 0).sort((a, b) => value(b) - value(a));
+  const ranks = new Map();
+  top.forEach((p, i) => ranks.set(p, i && value(p) === value(top[i - 1]) ? ranks.get(top[i - 1]) : i + 1));
+  return players.slice().sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (x == null || y == null) {
+      if (x != null) return -1;
+      if (y != null) return 1;
+    } else if (x !== y) {
+      return (x < y ? -1 : 1) * STATE.sort.dir;
+    }
+    return b.reviews - a.reviews || a.name.localeCompare(b.name);
+  }).map(p => ({ p, rank: ranks.get(p) || null }));
+}
+
+function sortHeader (c, cls) {
+  const on = STATE.sort.key === c.key;
+  const down = STATE.sort.dir < 0;
+  return '<th class="sortable ' + cls + (on ? ' sorted' : '') + '" data-sort="' + c.key + '"' +
+    (on ? ' aria-sort="' + (down ? 'descending' : 'ascending') + '"' : '') + ' title="Sort by ' + c.label + '">' +
+    c.label + '<span class="sortarrow">' + (on ? (down ? '&#9660;' : '&#9650;') : '') + '</span></th>';
+}
+
+function drawTable (d) {
+  if (!d.players.length) {
+    $('board').innerHTML = '<tbody><tr><td class="muted">Nobody is on the leaderboard yet.' + (d.viewer.manage ? ' Add players below.' : '') + '</td></tr></tbody>';
+    return;
+  }
+  // belt days are only on the season's board: a week or a month goes back to cards
+  if (!columnsFor(d).some(c => c.key === STATE.sort.key)) STATE.sort = { key: 'reviews', dir: -1 };
+  const cols = columnsFor(d);
+  const sorted = cols.find(c => c.key === STATE.sort.key);
+  // the sorted column shows on phones too
+  const cls = c => 'num' + (c.phone || c === sorted ? '' : ' hide-sm');
+  const beltTitle = d.belt && d.belt.over ? 'Won the ' + d.belt.years + ' Season Belt' : 'Holds the Season Belt';
+  const head = '<thead><tr><th>#</th><th>Player</th>' + cols.map(c => sortHeader(c, cls(c))).join('') +
+    '<th class="num hide-sm">Updated</th></tr></thead>';
+  const rows = sortBoard(d.players, sorted).map(({ p, rank }) => '<tr class="' + (p.me ? 'me' : '') + '">' +
+    '<td>' + (rank ? '<span class="rank r' + rank + '">' + rank + '</span>' : '') + '</td>' +
+    '<td>' + esc(p.name) +
+    (p.belt ? ' <span title="' + esc(beltTitle) + '">' + BELT + '<span class="visually-hidden"> (' + esc(beltTitle) + ')</span></span>' : '') +
+    (p.me ? ' <span class="muted">(you)</span>' : '') +
+    (p.sitsOut ? ' <span class="muted">(sits out)</span>' : '') + '</td>' +
+    cols.map(c => '<td class="' + cls(c) + (c === sorted ? ' sorted' : '') + '">' + c.show(p) + '</td>').join('') +
+    '<td class="num hide-sm muted">' + ago(p.lastSyncAt) + '</td></tr>').join('');
+  $('board').innerHTML = head + '<tbody>' + rows + '</tbody>';
+}
+
 function drawBoard (d) {
   const season = d.period === 'season';
+  STATE.data = d;
   STATE.period = d.period;
   $('periodLabel').textContent = d.label + (d.back || season ? '' : (d.period === 'week' ? ' (this week)' : ' (this month)'));
   $('later').disabled = d.back === 0;
@@ -604,35 +681,10 @@ function drawBoard (d) {
   $('prizes').innerHTML = d.prizes ? '<b>PRIZES</b>' + esc(d.prizes) : '';
   $('viewerNote').textContent = d.viewer.name ? 'Signed in as ' + d.viewer.name : '';
   $('signOut').hidden = !d.viewer.name;
-  // a month: days in green once they reach its minimum, shown on phones in
-  // place of minutes
+  // a month: days in green once they reach its minimum
   const need = d.minDays;
   $('minDaysNote').innerHTML = need ? '<span class="met-key">Green</span>: ' + need + ' or more days in ' + monthName(d.from) + '. ' : '';
-  const daysCell = need ? 'num' : 'num hide-sm';
-  const minutesCell = need ? 'num hide-sm' : 'num';
-  if (!d.players.length) {
-    $('board').innerHTML = '<tbody><tr><td class="muted">Nobody is on the leaderboard yet.' + (d.viewer.manage ? ' Add players below.' : '') + '</td></tr></tbody>';
-    return;
-  }
-  const beltTitle = d.belt && d.belt.over ? 'Won the ' + d.belt.years + ' Season Belt' : 'Holds the Season Belt';
-  const head = '<thead><tr><th>#</th><th>Player</th><th class="num">Cards</th><th class="' + minutesCell + '">Minutes</th><th class="' + daysCell + '">Days</th>' +
-    '<th class="num hide-sm">New</th><th class="num hide-sm">Best day</th>' + (season ? '<th class="num hide-sm">Belt days</th>' : '') +
-    '<th class="num">Streak</th><th class="num hide-sm">Updated</th></tr></thead>';
-  const rows = d.players.map(p => '<tr class="' + (p.me ? 'me' : '') + '">' +
-    '<td>' + (p.rank ? '<span class="rank r' + p.rank + '">' + p.rank + '</span>' : '') + '</td>' +
-    '<td>' + esc(p.name) +
-    (p.belt ? ' <span title="' + esc(beltTitle) + '">' + BELT + '<span class="visually-hidden"> (' + esc(beltTitle) + ')</span></span>' : '') +
-    (p.me ? ' <span class="muted">(you)</span>' : '') +
-    (p.sitsOut ? ' <span class="muted">(sits out)</span>' : '') + '</td>' +
-    '<td class="num cards">' + fmt(p.reviews) + '</td>' +
-    '<td class="' + minutesCell + '">' + fmt(p.minutes) + '</td>' +
-    '<td class="' + daysCell + '">' + (need && p.days >= need ? '<span class="met" title="' + need + ' days reached">' + p.days + ' ✓</span>' : p.days) + '</td>' +
-    '<td class="num hide-sm">' + fmt(p.newCards) + '</td>' +
-    '<td class="num hide-sm">' + fmt(p.best) + '</td>' +
-    (season ? '<td class="num hide-sm">' + (p.sitsOut ? '' : p.beltDays || '') + '</td>' : '') +
-    '<td class="num">' + (p.streak ? p.streak + ' d' : '') + '</td>' +
-    '<td class="num hide-sm muted">' + ago(p.lastSyncAt) + '</td></tr>').join('');
-  $('board').innerHTML = head + '<tbody>' + rows + '</tbody>';
+  drawTable(d);
 }
 
 async function load () {
@@ -714,6 +766,15 @@ async function loadPlayers () {
 document.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => { STATE.period = b.dataset.period; STATE.back = 0; load(); }));
 $('earlier').addEventListener('click', () => { STATE.back++; load(); });
 $('later').addEventListener('click', () => { if (STATE.back > 0) { STATE.back--; load(); } });
+// a header sorts the board by its column, biggest first, and the same header
+// again the other way
+$('board').addEventListener('click', e => {
+  const th = e.target.closest('th[data-sort]');
+  if (!th || !STATE.data) return;
+  const key = th.dataset.sort;
+  STATE.sort = { key, dir: STATE.sort.key === key ? -STATE.sort.dir : -1 };
+  drawTable(STATE.data);
+});
 $('signinForm').addEventListener('submit', e => { e.preventDefault(); signIn($('codeInput').value); });
 
 // signs out of the player's code only: a stats or reader sign-in still sees the board
