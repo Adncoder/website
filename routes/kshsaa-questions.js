@@ -351,6 +351,7 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
       <li class="nav-item"><a class="nav-link" href="/kshsaa-stats#roster">Roster</a></li>
       <li class="nav-item"><a class="nav-link" href="/kshsaa-tournaments">Tournaments</a></li>
       <li class="nav-item"><a class="nav-link active" href="/kshsaa-questions">Question bank</a></li>
+      <li class="nav-item"><a class="nav-link" href="/kshsaa-wrapped">Wrapped</a></li>
     </ul>
 
     <h2 class="mt-3">Questions by level</h2>

@@ -158,6 +158,7 @@ redeploy.
 | `server/kshsaa/page-cache.js` | Keeps what the Overview, Insights, and Tournaments tabs worked out until a POST changes the data (`pageCache` in `kshsaa-stats.js`) |
 | `routes/kshsaa-questions.js` | Question bank: review, approve, reject, add |
 | `routes/kshsaa-tournaments.js` | Tournaments: printable scoresheet, entry grid for typing a sheet in afterwards, season table, and the link the coach's points leaderboard reads (`/points.csv`). The checks on a typed-in sheet are `server/kshsaa/tournament-game.js` |
+| `routes/kshsaa-wrapped.js`, `server/kshsaa/wrapped.js`, `client/kshsaa/wrapped/` | Wrapped (`/kshsaa-wrapped`, a tab under Stats): a school year as full-screen cards for the banquet. `wrapped.js` works out the numbers, `cards.js` says what each card says, `draw.js` draws it on a 1920x1080 canvas, `zip.js` and `slides.js` save every card as PNGs in a zip or as a .pptx, `app.js` runs the page and the senior statements |
 | `server/kshsaa/points-sheet.js` | The points leaderboard's CSV: each player's points at each tournament of a school year, the column headings, and the formula that goes in the sheet |
 | `routes/kshsaa-spanish.js` | Spanish practice |
 | `routes/kshsaa-math.js`, `client/kshsaa-math/` | Math practice (`/kshsaa-math/`): a static page like Spanish practice, with physics as its own mode. `skills.js` lists every drill (one file per topic in `drills/`), `exact.js` reads and marks typed answers, `formulas.js` is the formula sheet and its flashcards, `anzan.js` makes flash anzan runs, `progress.js` keeps progress in the browser |
@@ -172,7 +173,7 @@ redeploy.
 | `client/kshsaa/arcade/` | The arcade game itself, as browser ES modules: `engine.js` (rules every mode shares), `modes/` (one file per game mode), `modifiers.js` (power-ups), `console.js` (moderator), `board-view.js` (the game on the scoreboard window), `store.js`, `clock.js`, `questions.js`, `qbreader.js` (questions straight from qbreader.org) |
 | `routes/kshsaa-scoreboard.js` | The scoreboard window (`/kshsaa-scoreboard`), a second screen for the projector. Serves the page only |
 | `client/kshsaa/second-screen.js`, `client/kshsaa/scoreboard/` | How a reader or arcade tab tells its scoreboard window what to show, and the window itself: `page.js` (follows the tab), `match.js` (a normal round), `tiles.js` (shared drawing) |
-| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the points leaderboard, the room model, Insights' tournament tables, the page cache, every math drill, and the name game (its rules and the built list of people) under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
+| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the points leaderboard, the room model, Insights' tournament tables, the page cache, the Wrapped (its numbers, cards, and slides file), every math drill, and the name game (its rules and the built list of people) under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
 | `server/kshsaa/math-tier.js` | Sorts a math question into basic / intermediate / advanced from its wording and time limit, and tells computation from theory |
 | `server/kshsaa/language-tier.js` | Sorts a World Language question into the same three tiers from its Spanish sentence |
 | `server/kshsaa/split-answers.js` | Repairs one archive record the packet parser broke: takes the answer back out of the question text, splits questions run together, and drops page headers, footers, and page numbers. The repair tool and `import-kshsaa.js` share it |
@@ -319,8 +320,8 @@ the same sections. The bar has six sections (Read a round, Stats, Spanish
 practice, Math practice, Name game, Anki leaderboard); the other pages are tabs
 inside one, and pass that section's path
 to `kshsaaNav`. Download packet (`/kshsaa-round`) is a tab under Read a round
-(`readTabs()` from `nav.js`), and Insights, Tournaments, and the question bank
-are tabs under Stats, whose tab lists are written out in each of those
+(`readTabs()` from `nav.js`), and Insights, Tournaments, the question bank, and
+Wrapped are tabs under Stats, whose tab lists are written out in each of those
 pages.
 
 The stats page has two sortable tables, the players and the roster. Attach each
@@ -926,7 +927,9 @@ Two passwords, both server environment variables. `STATS_PASSWORD` opens
 everything: stats, roster, insights, tournaments, the question bank. `READER_PASSWORD`, if
 set, is what moderators type into the reader; it only loads names and lineups
 and saves games (`requireReader`), so reading rounds never shows players the
-stats. Use `requireAuth` for anything else. A session stores an HMAC
+stats. Wrapped (`/kshsaa-wrapped`) opens to either password, so seniors can
+write their statements; a reader session sees only its tab. Use `requireAuth`
+for anything else. A session stores an HMAC
 fingerprint of the password it used, so changing either password signs out
 everyone who used the old one.
 
@@ -1332,6 +1335,31 @@ of the click on a grid row, and redrawing there drops the click.
 A `per-tossup-data` document must exist for a tossup or `recordTossupData`
 silently drops the buzz. `publishQuestion()` writes one; if stats look empty,
 check for that document before suspecting auth or the upload path.
+
+### Wrapped
+
+`/kshsaa-wrapped` shows a school year (Aug 1 to Jul 31, `schoolYearOf`) as
+cards for the end-of-year banquet: click through, play (6 s a card, for a
+screen recording), or save the cards as 1920x1080 PNGs or as a .pptx with one
+card a slide, which Google Slides imports (File > Import slides) and PowerPoint
+and Keynote open. The page works everything out again each time it opens; the
+saved .pptx is the copy to share and archive.
+
+- Anki cards count as the leaderboard counts them (`counted`, the fast-day cap).
+- A senior's card shows only their numbers that beat half of the others: no
+  ranks, nobody's low numbers. Titles go on a ribbon of their own. Seniors are
+  today's roster at grade 12, less the coach and anyone named Mr., Mrs., Ms.,
+  Dr., or Coach: teachers play practice games but are not players, and get a
+  card of their own.
+- The answer of the year groups answer lines that write it alike or that accept
+  each other (`namesOf`: the answer, it without its optional parts, and its
+  "or" and "accept" alternatives). An answer that only contains another stays
+  apart ("Republic of India" is not "The Republic"). Math, World Language, and
+  "Translation:" answers are left out.
+- Senior statements live in `kshsaa_wrapped` (`_id`: year, `|`, lowercased
+  name), 400 characters at most, for the current school year only; saving an
+  empty one removes it. Each shows on a card after that senior's numbers.
+- A card with nothing to show is left out, so an early-season deck is short.
 
 ### Local testing
 
