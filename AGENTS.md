@@ -835,6 +835,15 @@ turns a player's Days green once they reach its minimum days (`minDaysFor`):
 Manage (`minDays` in `kshsaa_settings` `anki`). Changing them changes past
 months' boards too, since nothing is stored per month.
 
+Every stat column sorts the board on a click of its header, biggest first, and
+the same header again turns it around (`STATE.sort`, `sortBoard`). # then
+ranks by that column: ties share a rank, a player with none there has none,
+and the medals follow. Whoever sits out has no Belt days and sits last either
+way. The board opens on Cards, the prize order, and keeps a sort through
+Month, Week, and Season, except Belt days, which only Season has. Phones have
+room for Minutes or Days: a month shows Days, the other boards Minutes, and a
+board sorted by either shows that one.
+
 **The Season Belt.** The coach sets each season's dates under Manage
 (`seasons` in `kshsaa_settings` `anki`). Of the players in the race, whoever
 has the most cards in the season holds the belt, and whoever holds it on the
