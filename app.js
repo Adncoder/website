@@ -18,6 +18,7 @@ import kshsaaSpanishRouter from './routes/kshsaa-spanish.js';
 import kshsaaMathRouter from './routes/kshsaa-math.js';
 import kshsaaNamesRouter from './routes/kshsaa-names.js';
 import kshsaaAnkiRouter from './routes/kshsaa-anki.js';
+import kshsaaWrappedRouter from './routes/kshsaa-wrapped.js';
 
 import cookieSession from 'cookie-session';
 import express from 'express';
@@ -70,6 +71,7 @@ app.use('/kshsaa-spanish', kshsaaSpanishRouter);
 app.use('/kshsaa-math', kshsaaMathRouter);
 app.use('/kshsaa-names', kshsaaNamesRouter);
 app.use('/kshsaa-anki', kshsaaAnkiRouter);
+app.use('/kshsaa-wrapped', kshsaaWrappedRouter);
 app.use(indexRouter);
 
 export default app;

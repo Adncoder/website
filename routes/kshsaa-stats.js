@@ -1116,6 +1116,7 @@ ${kshsaaNav('/kshsaa-stats', 1100)}
       <li class="nav-item"><button class="nav-link" data-tab="roster" type="button">Roster</button></li>
       <li class="nav-item"><a class="nav-link" href="/kshsaa-tournaments">Tournaments</a></li>
       <li class="nav-item"><a class="nav-link" href="/kshsaa-questions">Question bank</a></li>
+      <li class="nav-item"><a class="nav-link" href="/kshsaa-wrapped">Wrapped</a></li>
     </ul>
 
     <div id="tabStats">
@@ -1299,7 +1300,7 @@ fetch('/kshsaa-stats/me').then(function (r) { return r.json(); }).then(function 
 $('loginBtn').onclick = function () {
   postJson('/kshsaa-stats/login', { password: $('pw').value }).then(function (res) {
     if (!res.ok) { $('loginErr').textContent = res.d.error || 'failed'; return; }
-    if (res.d.role !== 'stats') { $('loginErr').textContent = 'That is the reader password. Stats need the stats password.'; return; }
+    if (res.d.role !== 'stats') { $('loginErr').innerHTML = 'That is the reader password. It opens <a href="/kshsaa-wrapped">Wrapped</a>; the rest of Stats needs the stats password.'; return; }
     // the early request went out signed out
     EARLY = null;
     show(true);

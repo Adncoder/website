@@ -29,7 +29,7 @@ const ALTERNATIVES = /^\s*(?:accept|or|prompt|anti-?prompt|do not|don't|also|not
  * @param {string} line
  * @returns {string}
  */
-function answerOnly (line) {
+export function answerOnly (line) {
   const text = String(line || '').replace(/<[^>]*>/g, '').replace(/^\s*(?:translation|answer)\s*:/i, '');
   const bracket = text.indexOf('[');
   const answer = bracket === -1 ? text : text.slice(0, bracket);
