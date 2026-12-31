@@ -12,9 +12,9 @@ const router = Router();
 const directory = fileURLToPath(new URL('../client/kshsaa-names/', import.meta.url));
 const PEOPLE_FILE = new URL('../client/kshsaa-names/people.js', import.meta.url);
 
-// The list of people is about 2 MB, and under a third of that zipped. Nothing
-// else on this server is compressed, so this one file is zipped here, once, on
-// its first request.
+// The list of people is about 2 MB, and under a third of that zipped. The
+// server compresses nothing itself, so this file is zipped here, once, on its
+// first request.
 let zipped = null;
 function zippedPeople () {
   if (!zipped) {

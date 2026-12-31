@@ -21,3 +21,6 @@ current-events-preview.json
 
 # name game fact-check batches and the corrections that come back
 name-game-check/
+
+# the works game build tool's cache (tools/build-works-game.js)
+.works-game-cache/
