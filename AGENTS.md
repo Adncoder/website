@@ -164,6 +164,8 @@ redeploy.
 | `routes/kshsaa-math.js`, `client/kshsaa-math/` | Math practice (`/kshsaa-math/`): a static page like Spanish practice, with physics as its own mode. `skills.js` lists every drill (one file per topic in `drills/`), `exact.js` reads and marks typed answers, `formulas.js` is the formula sheet and its flashcards, `anzan.js` makes flash anzan runs, `progress.js` keeps progress in the browser |
 | `routes/kshsaa-names.js`, `client/kshsaa-names/` | The name game (`/kshsaa-names/`): a static page like Math practice. `vocab.js` holds the subjects, fields, nationalities, and movements and reads Wikidata descriptions into them, `game.js` is the rules (who fits, typed names, points, rounds), `people.js` is the built list of people, `fixes.js` hand fixes laid over it, `app.js` the page |
 | `tools/build-name-game.js` | Builds `client/kshsaa-names/people.js` from Wikidata, qbreader.org, and DBpedia. It only reads those three sites, never this site's database, and caches what they answer in `.name-game-cache/` (gitignored) |
+| `routes/kshsaa-works.js`, `client/kshsaa-works/` | The works game (`/kshsaa-works/`): a static page like the name game. `titles.js` compares two ways of writing a title, `game.js` is the rules (typed titles, points, who's next), `works.js` is the list of works with their question counts, `fixes.js` hand fixes laid over it, `app.js` the page |
+| `tools/build-works-game.js` | Counts how many questions use each work, from qbreader.org, and writes the counts into `client/kshsaa-works/works.js`. It never touches this site's database, and caches the questions in `.works-game-cache/` (gitignored) |
 | `routes/kshsaa-anki.js` | The Anki leaderboard (`/kshsaa-anki`): the board and the Season Belt; player codes, prizes, a month's minimum days, season dates, and who sits out the race for the stats password; the add-on's `/sync`; and the add-on download (`/kshsaa-anki/addon`) |
 | `server/kshsaa/anki-board.js` | The leaderboard's numbers: weeks and months and a month's minimum days, the coach's seasons, checking what an add-on sends and which stored days it changes, the cards a fast day counts, ranks and streaks, the Season Belt, codes and their hashes |
 | `server/kshsaa/anki-addon/` | The Anki add-on, in Python: `stats.py` counts each day from Anki's review log, `client.py` sends the counts, `__init__.py` wires both into Anki. `test_stats.py` tests the counting and stays out of the download |
@@ -173,7 +175,7 @@ redeploy.
 | `client/kshsaa/arcade/` | The arcade game itself, as browser ES modules: `engine.js` (rules every mode shares), `modes/` (one file per game mode), `modifiers.js` (power-ups), `console.js` (moderator), `board-view.js` (the game on the scoreboard window), `store.js`, `clock.js`, `questions.js`, `qbreader.js` (questions straight from qbreader.org) |
 | `routes/kshsaa-scoreboard.js` | The scoreboard window (`/kshsaa-scoreboard`), a second screen for the projector. Serves the page only |
 | `client/kshsaa/second-screen.js`, `client/kshsaa/scoreboard/` | How a reader or arcade tab tells its scoreboard window what to show, and the window itself: `page.js` (follows the tab), `match.js` (a normal round), `tiles.js` (shared drawing) |
-| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the points leaderboard, the room model, Insights' tournament tables, the page cache, the Wrapped (its numbers, cards, and slides file), every math drill, and the name game (its rules and the built list of people) under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
+| `test/kshsaa-*.test.js` | `npm test`: the arcade engine, NAQT rounds, the same-answer check, the archive repair, rebounds, the Anki leaderboard and zip writer, tournament sheets, the points leaderboard, the room model, Insights' tournament tables, the page cache, the Wrapped (its numbers, cards, and slides file), every math drill, the name game (its rules and the built list of people), and the works game (its rules, how questions are counted, and the list of works) under `node --test`. A test can only import files that never import `database/databases.js`, whose top-level await hangs without a database, which is why `rebounds.js`, `anki-board.js`, and `tournament-game.js` are files of their own, and why the stats code takes the round's shape from `round-shape.js`, never from `routes/kshsaa-round.js` |
 | `server/kshsaa/math-tier.js` | Sorts a math question into basic / intermediate / advanced from its wording and time limit, and tells computation from theory |
 | `server/kshsaa/language-tier.js` | Sorts a World Language question into the same three tiers from its Spanish sentence |
 | `server/kshsaa/split-answers.js` | Repairs one archive record the packet parser broke: takes the answer back out of the question text, splits questions run together, and drops page headers, footers, and page numbers. The repair tool and `import-kshsaa.js` share it |
@@ -314,12 +316,12 @@ as they are.
 
 Every page puts `${KSHSAA_HEAD}` in its `<head>` and `${kshsaaNav('/kshsaa-…')}`
 at the top of the body; change the bar there, not in a page. The Spanish
-practice, math practice, and name game pages are static files and keep their
-own copies, and the QBReader navbar's KSHSAA menu (`client/ssi/nav.html`) lists
-the same sections. The bar has six sections (Read a round, Stats, Spanish
-practice, Math practice, Name game, Anki leaderboard); the other pages are tabs
-inside one, and pass that section's path
-to `kshsaaNav`. Download packet (`/kshsaa-round`) is a tab under Read a round
+practice, math practice, name game, and works game pages are static files and
+keep their own copies, and the QBReader navbar's KSHSAA menu
+(`client/ssi/nav.html`) lists the same sections. The bar has seven sections
+(Read a round, Stats, Spanish practice, Math practice, Name game, Works game,
+Anki leaderboard); the other pages are tabs inside one, and pass that section's
+path to `kshsaaNav`. Download packet (`/kshsaa-round`) is a tab under Read a round
 (`readTabs()` from `nav.js`), and Insights, Tournaments, the question bank, and
 Wrapped are tabs under Stats, whose tab lists are written out in each of those
 pages.
@@ -589,7 +591,7 @@ possible answer for a context: name everyone who fits "Science, 16th century",
 then "German", then "botanist". It is a static page like Math practice:
 nothing saved but the settings, and its files are real browser modules, so
 lint reads them as code. The one piece of server code zips the 2 MB list of
-people (`routes/kshsaa-names.js`), since nothing else here is compressed.
+people (`routes/kshsaa-names.js`), since the server compresses nothing itself.
 
 **A round** is three stages of adjectives (`makeRound` in `game.js`): a
 subject plus an era or a nationality (both, when one leaves too many:
@@ -739,6 +741,93 @@ XIV"), and nationalities from a place ("against the Italian occupation").
 The 2026-12-14 check fixed names and counts from Wikidata's labels (Isaac
 Babel had 0 questions; Ernst Abbe had the word "abbé"'s 91) and about 60
 nationalities, mostly émigrés and ancient Greek authors.
+
+### Works game
+
+`/kshsaa-works/` puts up one person, and you name as much of what they made as
+you can: books, poems, paintings, pieces, laws. It is a static page like the
+name game, with the same typing rules and the same idea of points, and nothing
+saved but the settings and who has come up lately. `routes/kshsaa-works.js`
+zips the 4 MB list of works.
+
+**A round** is one person, until the time runs out (2 minutes unless changed)
+or Finish. The end screen lists every work that has come up, with its points
+and its questions on qbreader.org, then the ones no question has used. `draw`
+picks who's next: at random, likelier the more they're asked, and nobody seen
+lately (up to 60% of the pool). "The most asked" are the people in 25 or more
+high school questions with at least 4 works that have come up. Anyone can be
+picked by name, and "Copy a link to this round" writes the person into the
+address (`#person=Henrik%20Ibsen`), so a whole team plays the same one.
+
+**Scoring** (`pointsFor` and `submit` in `game.js`, also shown on the page):
+- A work scores by how many high school questions use it (difficulty 2-5): 60
+  or more is 1, 20-59 is 2, 6-19 is 3, 1-5 is 4. One that only college and
+  open questions use (6-10) is 5. One no question has used is 1, since knowing
+  it won't win a tossup.
+- Someone else's work costs 1, with whose it is, unless more than three people
+  have one by that title asked about as often: "Hamlet" is Shakespeare's,
+  "Requiem" could be anyone's. A title the game doesn't know costs nothing,
+  since the list may just lack it.
+
+**Typed titles** (`lookUp`, on top of `titles.js`) match without case, accents,
+articles, British spelling, or how a number is written: "Fifth Symphony" is
+"Symphony No. 5". A work's other names count too: its original title, other
+translations, nicknames, opus and catalog numbers. So do "Ibsen's Ghosts",
+"Mahler 5", "Emperor Concerto", and a title without its subtitle. Typos are
+forgiven as in the name game, with two swapped letters as one, but never a
+wrong number. Part of a title is enough when only one work that has come up has
+it. Someone else's title is taken more strictly, as a typo only by one letter
+and as part of a title only of a work that has come up: "The Raven" isn't "The
+Waves". The person's own name, a word that only says what kind of thing it is
+("poems"), and a word in more than 12 people's titles say too little, and ask
+for more of the title at no cost.
+
+**The list** (`works.js`) is about 1,500 people and 96,000 works. It was
+gathered in December 2026 from Wikidata, Wikipedia's bibliographies and lists
+of works, and the questions themselves, then read through by hand, so
+`works.js` is where it lives: nothing rebuilds it from those sources. To
+correct it, edit `fixes.js`, which is laid over it as the page loads, and run
+`node tools/build-works-game.js`. That counts the new titles and writes
+everything in `fixes.js` into `works.js`, after which the fix can go. The first
+run downloads about 300,000 questions, which takes ten minutes, and later ones
+take about one. `--refresh` downloads them again.
+
+- It aims to have anything a question could clue: also single poems, stories,
+  essays, speeches, songs, arias, and numbered pieces, and for Science the
+  laws, effects, and units named for someone.
+- It leaves out chapters (but for *Ulysses*), characters, films someone only
+  acted in, books about them, and about 35 titles that are slurs or obscene
+  (typing one costs nothing). Someone with fewer than 4 works isn't in it
+  (Herodotus, Thucydides, Sun Tzu).
+- A work is a line: `title^high school questions^harder ones^Wikipedia
+  article^other names`, with "=" for an article by the same title. Before
+  another name, "=" marks the one questions mostly use, which the page shows
+  first (*Sunstone* for *Piedra de Sol*); "~" a plain word, which counts in a
+  question only in italics or quotation marks; and "#" one that questions
+  write in lower case ("paintings of sunflowers").
+
+**Counting** (`makeCounter` in `tools/build-works-game.js`). A question uses a
+work when it has one of its titles as a title and names its maker:
+- **A title** is in italics or quotation marks, is the answer, or is in
+  capitals. One in capitals only has to be beside its maker's name, unless
+  the maker is nearly always in questions with that wording.
+- **Whose.** A title two people named share goes to the one beside it, or the
+  one that part answers with, and a tie to whoever is asked more. People whose
+  works share a Wikipedia article made it together, and each counts.
+- **With no maker named,** a title set off as one counts only if, in that
+  question's category, its wording nearly always means theirs: at least as
+  many questions with it name them as don't, and at most a tenth as many name
+  someone else with a work called that. An unnamed *Romeo and Juliet* is
+  Shakespeare's in literature and nobody's in fine arts.
+- **One word** doesn't count inside a longer title or name, or after "this" or
+  "a". A title that starts with "A" needs it: "A Tempest" is Césaire's, "The
+  Tempest" never is. A maker with a common name (`~Strauss`) needs more than
+  one plain word beside it.
+- **Laws, discoveries, and units** need no capitals, and count for everyone
+  they are named for.
+
+`npm test` checks the rules on small lists, and on the built one that every
+name a work has finds that work.
 
 ### Anki leaderboard
 
